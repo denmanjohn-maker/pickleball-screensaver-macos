@@ -37,7 +37,7 @@ final class WebsiteCheck: NSObject, WKNavigationDelegate {
             window.__fixtureReleaseCalls = 0;
             window.fetch = function (url) {
                 window.__fixtureReleaseCalls++;
-                if (url !== "https://api.github.com/repos/denmanjohn-maker/pickleball-screensaver/releases/latest") {
+                if (url !== "https://api.github.com/repos/denmanjohn-maker/pickleball-screensaver-macos/releases/latest") {
                     return Promise.reject(new Error("Unexpected website request"));
                 }
                 return \(response);
@@ -88,8 +88,8 @@ final class WebsiteCheck: NSObject, WKNavigationDelegate {
                     assert(version === expectedVersion, "Incorrect version label: " + JSON.stringify(version));
                     const macDownloads = [...document.querySelectorAll(".hero .cta-row a")];
                     assert(macDownloads.length === 2, "macOS download options changed");
-                    assert(macDownloads[0].href === "https://github.com/denmanjohn-maker/pickleball-screensaver/releases/latest/download/PickleballScreensaver.dmg", "macOS DMG link changed");
-                    assert(macDownloads[1].href === "https://github.com/denmanjohn-maker/pickleball-screensaver/releases/latest/download/PickleballScreensaver.zip", "macOS ZIP link changed");
+                    assert(macDownloads[0].href === "https://github.com/denmanjohn-maker/pickleball-screensaver-macos/releases/latest/download/PickleballScreensaver.dmg", "macOS DMG link changed");
+                    assert(macDownloads[1].href === "https://github.com/denmanjohn-maker/pickleball-screensaver-macos/releases/latest/download/PickleballScreensaver.zip", "macOS ZIP link changed");
                     for (const link of document.querySelectorAll('a[href^="#"]')) {
                         assert(document.getElementById(link.hash.slice(1)), "Broken section link");
                     }
