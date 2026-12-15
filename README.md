@@ -1,6 +1,6 @@
-# pickleball-screensaver
+# pickleball-screensaver-macos
 
-[![Latest release](https://img.shields.io/github/v/release/denmanjohn-maker/pickleball-screensaver)](https://github.com/denmanjohn-maker/pickleball-screensaver/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/denmanjohn-maker/pickleball-screensaver-macos)](https://github.com/denmanjohn-maker/pickleball-screensaver-macos/releases/latest)
 
 A macOS screensaver that renders a stylized pickleball court with animated singles or doubles rallies and a scoreboard.
 

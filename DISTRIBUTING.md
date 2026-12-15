@@ -19,7 +19,7 @@ public only after all uploads succeed.
    ```
 
 3. After the build, notarization and uploads succeed, the release appears at
-   https://github.com/denmanjohn-maker/pickleball-screensaver/releases
+   https://github.com/denmanjohn-maker/pickleball-screensaver-macos/releases
    with four assets: versioned ZIP/DMG plus versionless
    `PickleballScreensaver.zip` / `PickleballScreensaver.dmg`. Versionless names
    keep the download page's `releases/latest/download/...` URLs stable across
