@@ -5,5 +5,8 @@
 	<!-- Required for PhotoKit under the hardened runtime used for notarization. -->
 	<key>com.apple.security.personal-information.photos-library</key>
 	<true/>
+	<!-- Required for Core Location under the hardened runtime. -->
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
 </dict>
 </plist>

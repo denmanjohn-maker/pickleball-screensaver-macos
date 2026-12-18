@@ -23,6 +23,13 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
     private var renderSettings = RenderSettings.load()
     private var pictureSettings = PictureSettings.load()
     private var pendingPlace: GeocodedPlace?
+    /// The latest place from the helper's Location Services, and whether the
+    /// user asked (Use My Location) for it to replace a looked-up city.
+    private var helperPlace: HelperLocation?
+    private var wantsHelperLocation = false
+    private lazy var helperLocationClient = HelperLocationClient { [weak self] place in
+        self?.helperLocationReceived(place)
+    }
     private let onAppearanceChanged: ((AppearancePreset) -> Void)?
 
     init(onAppearanceChanged: ((AppearancePreset) -> Void)? = nil) {
@@ -43,13 +50,14 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
     private let fullResolutionHintLabel = NSTextField(wrappingLabelWithString:
         "Off: on a large display, a Mac that can't keep 60 fps draws the moving court at a lower resolution. Text stays sharp.")
     private let pictureSourcePopup = NSPopUpButton()
-    private let photosOpenHelperButton = NSButton(title: "Open Pickleball Photos", target: nil, action: nil)
+    private let photosOpenHelperButton = NSButton(title: "Open \(PhotosBridge.helperAppName)", target: nil, action: nil)
     private let photosFolderButton = NSButton(title: "Choose Pickleball Photos Folder…", target: nil, action: nil)
     private let folderChooseButton = NSButton(title: "Choose Folder…", target: nil, action: nil)
     private let photosStatusLabel = NSTextField(wrappingLabelWithString: "")
     private let weatherCheck = NSButton(checkboxWithTitle: "Show weather", target: nil, action: nil)
     private let cityField = NSTextField(string: "")
     private let lookupButton = NSButton(title: "Look Up", target: nil, action: nil)
+    private let useMyLocationButton = NSButton(title: "Use My Location", target: nil, action: nil)
     private let locationLabel = NSTextField(labelWithString: "No location set")
     private let fahrenheitRadio = NSButton(radioButtonWithTitle: "°F", target: nil, action: nil)
     private let celsiusRadio    = NSButton(radioButtonWithTitle: "°C", target: nil, action: nil)
@@ -92,6 +100,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         renderSettings = RenderSettings.load()
         pictureSettings = PictureSettings.load()
         pendingPlace = nil
+        wantsHelperLocation = false
         appearancePopup.selectItem(at: Self.appearances.firstIndex(of: themeSettings.appearance) ?? 0)
         rotationCheck.state = themeSettings.rotationEnabled ? .on : .off
         rotationIntervalPopup.selectItem(at: Self.rotationIntervals.firstIndex(of: themeSettings.safeRotationMinutes) ?? 2)
@@ -114,9 +123,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         fullResolutionCheck.state = renderSettings.fullResolution ? .on : .off
         weatherCheck.state = weatherSettings.enabled ? .on : .off
         cityField.stringValue = weatherSettings.locationName
-        locationLabel.stringValue = weatherSettings.hasLocation
-            ? weatherSettings.locationName
-            : "No location set — enter a city and click Look Up."
+        showSavedLocation()
         fahrenheitRadio.state = weatherSettings.useFahrenheit ? .on : .off
         celsiusRadio.state = weatherSettings.useFahrenheit ? .off : .on
         tournamentsCheck.state = tournamentSettings.enabled ? .on : .off
@@ -126,6 +133,51 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         updateEnabledState()
         refreshPictureStatus()
         window.contentView?.layoutSubtreeIfNeeded()
+        // The helper may already know the city; an answer fills it in below.
+        if helperInstalled { helperLocationClient.start() }
+    }
+
+    private var helperInstalled: Bool { pictureSources.contains(.photos) }
+
+    private func showSavedLocation() {
+        if weatherSettings.hasLocation {
+            locationLabel.stringValue = weatherSettings.locationFromHelper
+                ? "\(weatherSettings.locationName) — your location, from \(PhotosBridge.helperAppName)"
+                : weatherSettings.locationName
+        } else if helperInstalled {
+            locationLabel.stringValue = "No location set — click Use My Location, or look up a city."
+        } else {
+            locationLabel.stringValue = "No location set — enter a city and click Look Up."
+        }
+    }
+
+    /// A place from the helper fills in a location that was never set, keeps
+    /// an earlier helper location current, or answers Use My Location. A city
+    /// the user looked up stays. Saved on OK.
+    private func helperLocationReceived(_ place: HelperLocation) {
+        helperPlace = place
+        guard pendingPlace == nil,
+              wantsHelperLocation || !weatherSettings.hasLocation || weatherSettings.locationFromHelper
+        else { return }
+        useHelperPlace(place)
+    }
+
+    private func useHelperPlace(_ place: HelperLocation) {
+        let firstLocation = !weatherSettings.hasLocation
+        weatherSettings.locationName = place.name
+        weatherSettings.latitude = place.latitude
+        weatherSettings.longitude = place.longitude
+        weatherSettings.locationFromHelper = true
+        wantsHelperLocation = false
+        pendingPlace = nil
+        cityField.stringValue = place.name
+        if firstLocation {
+            // Weather was never set up: show the cards without more clicks.
+            weatherCheck.state = .on
+            tournamentsCheck.state = .on
+            updateEnabledState()
+        }
+        showSavedLocation()
     }
 
     // MARK: Layout
@@ -177,6 +229,8 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
 
         lookupButton.target = self
         lookupButton.action = #selector(lookupCity(_:))
+        useMyLocationButton.target = self
+        useMyLocationButton.action = #selector(useMyLocation(_:))
         cityField.placeholderString = "City, e.g. Austin"
         cityField.delegate = self
         locationLabel.textColor = .secondaryLabelColor
@@ -233,6 +287,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
             indent(photosStatusLabel),
             extrasHeader,
             weatherCheck,
+            indent(useMyLocationButton),
             indent(hstack([cityField, lookupButton])),
             indent(locationLabel),
             indent(hstack([NSTextField(labelWithString: "Units:"), fahrenheitRadio, celsiusRadio])),
@@ -337,6 +392,9 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         let weatherOn = weatherCheck.state == .on
         cityField.isEnabled = weatherOn
         lookupButton.isEnabled = weatherOn
+        useMyLocationButton.isEnabled = weatherOn
+        // Location Services come through the helper, like Photos albums.
+        useMyLocationButton.superview?.isHidden = !helperInstalled
         fahrenheitRadio.isEnabled = weatherOn
         celsiusRadio.isEnabled = weatherOn
         drillLevelPopup.isEnabled = drillCheck.state == .on
@@ -417,7 +475,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
             guard PhotosBridge.isExportFolder(url) else {
-                self.photosStatusLabel.stringValue = "That folder has no Pickleball Photos export. Choose an album in Pickleball Photos, then choose its folder (Pictures › Pickleball Photos)."
+                self.photosStatusLabel.stringValue = "That folder has no Pickleball Photos export. Choose an album in \(PhotosBridge.helperAppName), then choose its folder (Pictures › Pickleball Photos)."
                 return
             }
             do {
@@ -433,16 +491,36 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         }
     }
 
-    @objc private func openPhotosHelper(_ sender: Any?) {
+    /// Opens the helper (its menu drops down). False when it isn't installed.
+    private func openHelper() -> Bool {
         let workspace = NSWorkspace.shared
         guard let url = workspace.urlForApplication(withBundleIdentifier: PhotosBridge.helperBundleIdentifier)
-                ?? (FileManager.default.fileExists(atPath: PhotosBridge.helperInstallPath)
-                    ? URL(fileURLWithPath: PhotosBridge.helperInstallPath) : nil) else {
-            photosStatusLabel.stringValue = "Pickleball Photos isn't installed. Run the installer again to add it."
+                ?? PhotosBridge.helperInstallPaths.first(where: FileManager.default.fileExists(atPath:))
+                    .map({ URL(fileURLWithPath: $0) }) else { return false }
+        workspace.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        return true
+    }
+
+    @objc private func openPhotosHelper(_ sender: Any?) {
+        photosStatusLabel.stringValue = openHelper()
+            ? "Choose an album from the \(PhotosBridge.helperAppName) menu bar icon."
+            : "\(PhotosBridge.helperAppName) isn't installed. Run the installer again to add it."
+    }
+
+    /// Switches the weather city to the Mac's location, which only the helper
+    /// can read. Without an answer yet, open the helper so it can ask for
+    /// Location Services access.
+    @objc private func useMyLocation(_ sender: Any?) {
+        pendingPlace = nil
+        if let place = helperPlace {
+            useHelperPlace(place)
             return
         }
-        workspace.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-        photosStatusLabel.stringValue = "Choose an album from the Pickleball Photos menu bar icon."
+        wantsHelperLocation = true
+        locationLabel.stringValue = openHelper()
+            ? "Allow Location in the \(PhotosBridge.helperAppName) menu bar icon…"
+            : "\(PhotosBridge.helperAppName) isn't installed. Run the installer again to add it."
+        helperLocationClient.start()
     }
 
     @objc private func tournamentsToggled(_ sender: Any?) {
@@ -463,7 +541,9 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
     // Editing the city invalidates an earlier lookup; OK must not persist
     // coordinates that no longer match the typed text.
     func controlTextDidChange(_ obj: Notification) {
-        guard obj.object as? NSTextField === cityField, pendingPlace != nil else { return }
+        guard obj.object as? NSTextField === cityField else { return }
+        wantsHelperLocation = false
+        guard pendingPlace != nil else { return }
         pendingPlace = nil
         locationLabel.stringValue = "Click Look Up to confirm this location."
     }
@@ -475,6 +555,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         GeocodingClient.lookup(query) { [weak self] place in
             guard let self else { return }
             if let place {
+                self.wantsHelperLocation = false
                 self.pendingPlace = place
                 self.locationLabel.stringValue = "Found: \(place.displayName)"
             } else {
@@ -489,6 +570,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
             weatherSettings.locationName = place.name
             weatherSettings.latitude = place.latitude
             weatherSettings.longitude = place.longitude
+            weatherSettings.locationFromHelper = false
         }
         weatherSettings.useFahrenheit = fahrenheitRadio.state == .on
         weatherSettings.save()
@@ -530,8 +612,8 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
     private func showPhotosHelperStatus() {
         photosStatusLabel.stringValue = photosManifest()?.summary
             ?? (pictureSettings.photosFolderBookmark == nil
-                ? "Open Pickleball Photos and choose an album from its menu bar icon, then click Choose Pickleball Photos Folder…."
-                : "Open Pickleball Photos and choose an album from its menu bar icon.")
+                ? "Open \(PhotosBridge.helperAppName) and choose an album from its menu bar icon, then click Choose Pickleball Photos Folder…."
+                : "Open \(PhotosBridge.helperAppName) and choose an album from its menu bar icon.")
         updateEnabledState()
     }
 

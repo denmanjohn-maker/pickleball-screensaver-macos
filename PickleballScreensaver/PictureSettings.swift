@@ -9,13 +9,13 @@ enum PictureSource: String, CaseIterable {
     var title: String {
         switch self {
         case .online: return "Random online photos"
-        case .photos: return "Photos album (via Pickleball Photos)"
+        case .photos: return "Photos album (via the helper)"
         case .folder: return "Local photo folder"
         }
     }
 
-    /// Sources offered in Options. Photos albums need the Pickleball Photos
-    /// helper, so that choice is hidden when the helper isn't installed.
+    /// Sources offered in Options. Photos albums need the Pickleball
+    /// Screensaver Helper, so that choice is hidden when the helper isn't installed.
     static func available(helperInstalled: Bool) -> [PictureSource] {
         allCases.filter { $0 != .photos || helperInstalled }
     }

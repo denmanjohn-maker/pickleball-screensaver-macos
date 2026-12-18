@@ -5,12 +5,16 @@ import ScreenSaver
 
 /// Persisted weather choices from the configure sheet, stored in the
 /// saver's ScreenSaverDefaults.
-struct WeatherSettings {
+struct WeatherSettings: Equatable {
     var enabled = false
     var locationName = ""
     var latitude: Double = 0
     var longitude: Double = 0
     var useFahrenheit = true
+    /// Whether the location came from the Pickleball Screensaver Helper
+    /// (Location Services) rather than a city looked up in Options. Only a
+    /// helper location follows the Mac when it moves.
+    var locationFromHelper = false
 
     private static let moduleName = "com.pickleball.screensaver"
     private static var defaults: ScreenSaverDefaults? {
@@ -29,6 +33,7 @@ struct WeatherSettings {
         if d.object(forKey: "WeatherUseFahrenheit") != nil {
             s.useFahrenheit = d.bool(forKey: "WeatherUseFahrenheit")
         }
+        s.locationFromHelper = d.string(forKey: "WeatherLocationSource") == "helper"
         return s
     }
 
@@ -39,7 +44,41 @@ struct WeatherSettings {
         d.set(latitude, forKey: "WeatherLatitude")
         d.set(longitude, forKey: "WeatherLongitude")
         d.set(useFahrenheit, forKey: "WeatherUseFahrenheit")
+        d.set(locationFromHelper ? "helper" : "manual", forKey: "WeatherLocationSource")
         d.synchronize()
+    }
+
+    /// Takes a place from the helper. With no location saved yet (weather was
+    /// never set up), it becomes the location and the weather and tournament
+    /// cards turn on, so they appear without a trip to Options. An earlier
+    /// helper location is kept current and the on/off choices are left alone.
+    /// A city looked up in Options is never replaced. Returns whether
+    /// anything changed.
+    mutating func apply(helperLocation place: HelperLocation, tournaments: inout TournamentSettings) -> Bool {
+        if !hasLocation {
+            enabled = true
+            tournaments.enabled = true
+        } else if !locationFromHelper
+                    || (locationName == place.name && latitude == place.latitude && longitude == place.longitude) {
+            return false
+        }
+        locationName = place.name
+        latitude = place.latitude
+        longitude = place.longitude
+        locationFromHelper = true
+        return true
+    }
+
+    /// Loads the saved settings, applies a place from the helper and saves
+    /// what changed. Returns whether anything changed.
+    @discardableResult
+    static func adopt(helperLocation place: HelperLocation) -> Bool {
+        var weather = load()
+        var tournaments = TournamentSettings.load()
+        guard weather.apply(helperLocation: place, tournaments: &tournaments) else { return false }
+        weather.save()
+        tournaments.save()
+        return true
     }
 }
 

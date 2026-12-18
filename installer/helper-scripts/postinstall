@@ -1,9 +1,17 @@
 #!/bin/bash
-# Runs as root after Installer places Pickleball Photos in /Applications.
-# Opens it for the person at the console, so its menu bar icon appears and
-# macOS asks for Photos access right away. Never fails the install.
-app="/Applications/Pickleball Photos.app"
+# Runs as root after Installer places Pickleball Screensaver Helper in
+# /Applications. Opens it for the person at the console, so its menu bar icon
+# appears and macOS asks for Photos and Location access right away. Never
+# fails the install.
+name="Pickleball Screensaver Helper"
+# The helper's name before 2.10. Same bundle identifier, so its Photos access
+# and album choice carry over; remove the old copy so only one runs.
+old_name="Pickleball Photos"
+app="/Applications/$name.app"
 [[ -d "$app" ]] || exit 0
+# Match on the path: process names longer than 16 characters are truncated.
+/usr/bin/pkill -f "^/Applications/$old_name\.app/" 2>/dev/null && /bin/sleep 1
+/bin/rm -rf "/Applications/$old_name.app"
 
 user=$(/usr/bin/stat -f%Su /dev/console 2>/dev/null)
 if [[ -z "$user" || "$user" == root || "$user" == loginwindow || "$user" == _mbsetupuser ]]; then
@@ -13,6 +21,6 @@ uid=$(/usr/bin/id -u "$user" 2>/dev/null) || exit 0
 
 # Quit this user's running copy so the newly installed version is the one that
 # opens. Other logged-in users keep theirs; it updates at their next launch.
-/usr/bin/pkill -x -U "$uid" "Pickleball Photos" 2>/dev/null && /bin/sleep 1
+/usr/bin/pkill -U "$uid" -f "^/Applications/$name\.app/" 2>/dev/null && /bin/sleep 1
 /bin/launchctl asuser "$uid" /usr/bin/sudo -u "$user" /usr/bin/open "$app" || true
 exit 0

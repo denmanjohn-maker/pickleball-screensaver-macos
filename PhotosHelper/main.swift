@@ -1,8 +1,9 @@
 import AppKit
 
-// Pickleball Photos: a menu bar helper that gives Pickleball Screensaver's
-// Picture Reveal access to a Photos album. See PhotosBridge.swift for why it
-// exists and how the saver reads what it exports.
+// Pickleball Screensaver Helper: a menu bar app that does what the sandboxed
+// screensaver can't be granted. It exports a Photos album for Picture Reveal
+// (PhotosBridge.swift) and finds the Mac's city for the weather and
+// tournament cards (LocationBridge.swift).
 let app = NSApplication.shared
 let delegate = HelperAppDelegate()
 app.delegate = delegate

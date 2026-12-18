@@ -5,9 +5,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Pickleball Photos</string>
+	<string>Pickleball Screensaver Helper</string>
 	<key>CFBundleExecutable</key>
-	<string>Pickleball Photos</string>
+	<string>Pickleball Screensaver Helper</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
@@ -15,21 +15,25 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Pickleball Photos</string>
+	<string>Pickleball Screensaver Helper</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.9</string>
+	<string>2.10</string>
 	<key>CFBundleVersion</key>
-	<string>17</string>
+	<string>18</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocationUsageDescription</key>
+	<string>Pickleball Screensaver Helper finds the nearest major city so Pickleball Screensaver can show local weather and nearby tournaments. Only that city is passed to the screensaver; your exact location stays in the helper.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Pickleball Screensaver Helper finds the nearest major city so Pickleball Screensaver can show local weather and nearby tournaments. Only that city is passed to the screensaver; your exact location stays in the helper.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Pickleball Photos shares the one album you choose with Pickleball Screensaver's Picture Reveal. It saves resized copies, with location and other metadata removed, in Pictures › Pickleball Photos for the screensaver to read. Nothing is uploaded.</string>
+	<string>Pickleball Screensaver Helper shares the one album you choose with Pickleball Screensaver's Picture Reveal. It saves resized copies, with location and other metadata removed, in Pictures › Pickleball Photos for the screensaver to read. Nothing is uploaded.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

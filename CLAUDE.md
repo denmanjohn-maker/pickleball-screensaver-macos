@@ -9,9 +9,9 @@ make                    # build PickleballScreensaver.saver
 make install            # install to ~/Library/Screen Savers
 make clean              # remove the build artifact
 make test               # deterministic engine and projection regression checks
-make helper             # build the Pickleball Photos menu bar helper (build/Pickleball Photos.app)
+make helper             # build the Pickleball Screensaver Helper menu bar app (build/Pickleball Screensaver Helper.app)
 make install-helper     # copy the helper to /Applications and open it
-make pkg                # product installer: required saver + opt-out Photos helper
+make pkg                # product installer: required saver + opt-out helper
 ```
 
 The project uses `swiftc` directly via Makefile. `scripts/tests/run.sh` builds
@@ -227,7 +227,7 @@ the mask changes) as `CompositeSprite`s with a `transform` from `RenderCache.qua
 so Core Animation does the perspective warp and camera motion costs no CPU. A game end
 shows the full photo; the next game's first contact swaps in a queued photo from
 `PictureProvider` (Picsum), `HelperPictureProvider` (a Photos album exported by
-the Pickleball Photos helper), or `FolderPictureProvider` (security-scoped local
+the Pickleball Screensaver Helper), or `FolderPictureProvider` (security-scoped local
 bookmarks). Photos are never
 copied or uploaded and decoding stays off the render thread. Appearance changes,
 reseeds, and format changes reset visual history.
@@ -252,14 +252,38 @@ High lobs use a flight-aware, eased zoom; Reduce motion uses fixed extra headroo
 `Atmosphere.swift` maps time-of-day and Open-Meteo WMO conditions to restrained
 background tint, haze, clouds, rain, or snow; gameplay and court colors do not change.
 
-**Widget rail** — the left rail shows weather, tournaments, and drill of the day. Each card is toggled from the Options sheet and drawn each frame from a cached snapshot. The clock and stable Team A/Team B score sit below the court.
+**Widget rail** — the left rail shows weather, tournaments, and drill of the day. Each card is toggled from the Options sheet and drawn each frame from a cached snapshot. Weather and tournaments are off until there is a location: a city looked up in Options, or the helper's (below), whose first arrival turns both cards on (`WeatherSettings.apply(helperLocation:tournaments:)`; a looked-up city is never replaced, and cards the user turned off stay off). `rebuildWidgetProviders` replaces the providers when those settings change. The clock and stable Team A/Team B score sit below the court.
 
 **Providers** — asynchronous providers are called from `animateOneFrame`. Network providers self-throttle using a `nextFetch: TimeInterval` sentinel so they never block the render loop:
 - `WeatherProvider` — fetches Open-Meteo every 30 min (2 min retry). No API key.
 - `TournamentProvider` — fetches pickleballtournamentapi.com every hour (10 min retry). Matches the weather city to the nearest of 25 hard-coded US metros; shows an "unsupported region" message if the city is >60 miles from any of them. No API key.
 - `PictureProvider`, `HelperPictureProvider`, and `FolderPictureProvider` — one queued image at a time for Picture Reveal.
 
-### Pickleball Photos helper — `PhotosHelper/`
+### Pickleball Screensaver Helper — `PhotosHelper/`
+
+Called Pickleball Photos before 2.10. Only the display name, executable and
+`/Applications` path changed: the bundle identifier, the pkg identifier, the
+`PhotosHelper/` directory and the export folder name (`PhotosBridge.exportFolderName`,
+"Pickleball Photos") stay, so Photos access, the album choice and users' folder
+bookmarks carry over. The postinstall script removes the old app.
+
+**Location** — the saver can't use Core Location for the same reason it can't
+use PhotoKit. `LocationService` (helper) asks for Location Services access and
+resolves a fix with `HelperLocation.resolve`: the nearest `TournamentMetros`
+entry within 60 miles, else the reverse-geocoded town with coordinates rounded to
+0.1°, so the Mac's own coordinates never leave the helper. No file works as the
+hand-off (the sandboxed saver reads nothing the user hasn't picked), so it is a
+distributed notification: the saver's `HelperLocationClient` (started when the
+view gets a window, and by the Options sheet) posts `HelperLocation.requestNotification`
+with no userInfo, the only form a sandboxed process may post; the helper answers,
+and posts on its own when the city changes, with `updateNotification` carrying
+`HelperLocation.encoded()` in the notification's `object`. `decode` rejects
+anything malformed, since any local process can post it. The saver saves the place
+in its own defaults (`WeatherLocationSource` = `helper`), so the cards work while
+the helper isn't running. `PickleballScreensaver/LocationBridge.swift` (metros,
+`HelperLocation`, notification names; Foundation only) is compiled into both targets.
+
+**Photos**
 
 The saver can't use PhotoKit: macOS runs it inside Apple's sandboxed
 `legacyScreenSaver` host, and Photos privacy (TCC) checks that host, which has no
@@ -271,7 +295,7 @@ and `AlbumExporter` writes up to 500 of the album's newest images as metadata-fr
 2048 px JPEGs (hashed names) plus `manifest.json` to `~/Pictures/Pickleball Photos/`
 (`PhotosBridge.exportDirectory`).
 It re-syncs on `PHPhotoLibraryChangeObserver` changes and registers itself as a
-login item (`SMAppService`). Photos is its only permission. Helpers before 2.9
+login item (`SMAppService`). Photos and Location are its only permissions. Helpers before 2.9
 wrote into the screensaver host's container, but macOS never offers its "access data
 from other apps" prompt for that Apple app's container (only Full Disk Access unlocks
 it), so never write there or require Full Disk Access. `~/Pictures` needs no grant;
@@ -282,7 +306,7 @@ export (`legacyBridgeDirectory`) until then. Export write failures are logged un
 subsystem `com.pickleball.screensaver.photos-helper`. `PickleballScreensaver/PhotosBridge.swift` is
 compiled into both targets. It holds the paths, the manifest format (written
 last, atomically) and `isHelperInstalled`. The saver offers the Photos source
-only when the helper is installed. A saved Photos choice plays as online photos
+and Use My Location only when the helper is installed. A saved Photos choice plays as online photos
 until the helper returns. `HelperPictureProvider` re-reads the manifest at most
 once a minute. The saver links no Photos framework.
 

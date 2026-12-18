@@ -100,27 +100,32 @@ raw `.saver` file:
 make dmg
 ```
 
-This builds the signed `.saver` and the **Pickleball Photos** menu bar helper,
+This builds the signed `.saver` and the **Pickleball Screensaver Helper** menu bar app,
 then wraps them in a product installer (`PickleballScreensaver-<version>.pkg`,
 laid out by `installer/Distribution.xml`) with two choices:
 
 - **Pickleball Screensaver** (required) goes to `/Library/Screen Savers` for
   every user on the Mac.
-- **Pickleball Photos** (selected by default, can be unchecked) goes to
-  `/Applications`. Its postinstall script opens it for the logged-in user so
-  the menu bar icon and the Photos access prompt appear right away.
+- **Pickleball Screensaver Helper** (selected by default, can be unchecked)
+  goes to `/Applications`. Its postinstall script removes the app's pre-2.10
+  copy (`Pickleball Photos.app`, same bundle identifier) and opens the helper
+  for the logged-in user so the menu bar icon and the Photos and Location
+  prompts appear right away.
 
 The helper exists because a `.saver` runs inside Apple's `legacyScreenSaver`
-host, and Photos privacy checks that host, so the screen saver can't be granted
-Photos access itself. The helper exports the chosen album to
+host, and Photos and Location privacy check that host, so the screen saver
+can't be granted either itself. The helper finds the nearest tracked metro and
+hands it to the saver as a distributed notification, which turns the weather
+and tournament cards on without a visit to Options. It exports the chosen album to
 `~/Pictures/Pickleball Photos`, the user chooses that folder once in the saver's
 Options (a security-scoped bookmark, since the host is sandboxed), and the saver
 only offers the Photos source when the helper is installed. It is signed with the hardened runtime and the
-`com.apple.security.personal-information.photos-library` entitlement
+`com.apple.security.personal-information.photos-library` and
+`com.apple.security.personal-information.location` entitlements
 (`PhotosHelper/PhotosHelper.entitlements`). The pkg is then wrapped in
 `PickleballScreensaver-<version>.dmg`, whose notarization covers both bundles.
 The `make dist` zip contains only the `.saver`, so zip users don't see the
-Photos source. `make pkg` alone stops after the pkg if
+Photos source or Use My Location. `make pkg` alone stops after the pkg if
 you don't need the disk image.
 
 ### What recipients do (pkg/dmg)
@@ -128,14 +133,16 @@ you don't need the disk image.
 1. Double-click the `.dmg` to mount it, then double-click the `.pkg` inside.
 2. Follow the Installer.app prompts (admin password required, since it
    installs to `/Library/Screen Savers` for every user on the machine). The
-   **Installation Type** step lists Pickleball Photos; uncheck it to skip
-   Photos album support.
+   **Installation Type** step lists Pickleball Screensaver Helper; uncheck it
+   to skip automatic location and Photos album support.
 3. Open **System Settings → Screen Saver** and select it.
-4. If Pickleball Photos was installed, it asks for Photos access on first
-   launch (its only permission; Full Disk Access is not needed). Allow it, then
+4. If the helper was installed, it asks for Photos and Location access on
+   first launch (its only permissions; Full Disk Access is not needed). With
+   Location allowed, the weather and tournament cards appear the next time the
+   screen saver runs. For Photos, allow it, then
    choose an album from its menu bar icon; the photos appear in **Pictures ›
    Pickleball Photos**. In the screen saver's **Options…**, set **Picture
-   Reveal** to **Photos album (via Pickleball Photos)** and click **Choose
+   Reveal** to **Photos album (via the helper)** and click **Choose
    Pickleball Photos Folder…**, then choose that folder (the panel opens there).
 
 ### Signing the pkg itself

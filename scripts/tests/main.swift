@@ -290,7 +290,7 @@ if !CommandLine.arguments.contains("--engine-only") {
         }
     }
 
-    // Photos albums come through the Pickleball Photos helper. Without it the
+    // Photos albums come through the Pickleball Screensaver Helper. Without it the
     // source is not offered.
     let photosTitle = PictureSource.photos.title
     let savedHelperCheck = PhotosBridge.isHelperInstalled
@@ -304,6 +304,7 @@ if !CommandLine.arguments.contains("--engine-only") {
     }
     PhotosBridge.isHelperInstalled = savedHelperCheck
     checkPhotosBridge()
+    checkLocationBridge()
 }
 
 func spinMainRunLoop(until done: () -> Bool, timeout: TimeInterval = 5) {
@@ -311,6 +312,63 @@ func spinMainRunLoop(until done: () -> Bool, timeout: TimeInterval = 5) {
     while !done() && Date() < deadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     }
+}
+
+/// The helper's Location Services hand-off: which place it sends, the wire
+/// format, and how the saver's settings take it.
+func checkLocationBridge() {
+    let dallas = HelperLocation(name: "Dallas", region: "TX", latitude: 32.7767, longitude: -96.7970)
+    // Irving, TX: inside 60 miles of Dallas, so the metro stands in for it.
+    check(!HelperLocation.needsTown(latitude: 32.814, longitude: -96.9489), "A suburb needs no town name")
+    check(HelperLocation.resolve(latitude: 32.814, longitude: -96.9489, town: nil, region: nil) == dallas,
+          "A place near a tracked metro must resolve to that metro")
+    // Boise, ID: far from every tracked metro, so the town itself, rounded.
+    check(HelperLocation.needsTown(latitude: 43.6150, longitude: -116.2023), "A remote town needs its name")
+    let boise = HelperLocation.resolve(latitude: 43.6150, longitude: -116.2023, town: "Bo|ise\n", region: "ID")
+    check(boise == HelperLocation(name: "Boise", region: "ID", latitude: 43.6, longitude: -116.2),
+          "A remote town must keep its name, cleaned, with rounded coordinates")
+    check(HelperLocation.resolve(latitude: 43.6150, longitude: -116.2023, town: nil, region: nil) == nil,
+          "A remote place without a town name must not resolve")
+
+    check(dallas.encoded() == "1|Dallas|TX|32.7767|-96.7970", "Helper location wire format")
+    check(dallas.encoded().flatMap(HelperLocation.decode) == dallas, "Helper location round trip")
+    check(HelperLocation.decode("1|Boise||43.6|-116.2")?.displayName == "Boise", "Region may be empty")
+    for bad in ["", "Dallas", "2|Dallas|TX|32.7767|-96.7970", "1||TX|32.7767|-96.7970",
+                "1|Dallas|TX|132.7|-96.7", "1|Dallas|TX|32.7|-196.7", "1|Dallas|TX|0|0",
+                "1|Dallas|TX|nan|-96.7", "1|Dallas|TX|32.7|", "1|Dal|las|TX|32.7|-96.7",
+                "1|Dallas\n|TX|32.7|-96.7", "1|" + String(repeating: "x", count: 65) + "|TX|32.7|-96.7",
+                "1|Dallas|TX|32.7|-96.7|" + String(repeating: "x", count: 300)] {
+        check(HelperLocation.decode(bad) == nil, "Malformed helper location accepted: \(bad.prefix(40))")
+    }
+    check(HelperLocation(name: "Dal|las", region: "TX", latitude: 32, longitude: -96).encoded() == nil,
+          "A name holding the separator must not encode")
+
+    // Never set up: the helper's city turns both cards on.
+    var weather = WeatherSettings()
+    var tournaments = TournamentSettings()
+    let first = weather.apply(helperLocation: dallas, tournaments: &tournaments)
+    check(first && weather.enabled && tournaments.enabled && weather.locationFromHelper
+          && weather.hasLocation && weather.locationName == "Dallas" && weather.latitude == 32.7767,
+          "A first helper location must set the city and turn weather and tournaments on")
+    // Turned off afterwards: stays off, and the same city changes nothing.
+    weather.enabled = false
+    tournaments.enabled = false
+    let repeated = weather.apply(helperLocation: dallas, tournaments: &tournaments)
+    check(!repeated && !weather.enabled && !tournaments.enabled, "A repeated helper location must change nothing")
+    // The Mac moved: the city follows, the choices stay.
+    let moved = boise.map { weather.apply(helperLocation: $0, tournaments: &tournaments) } ?? false
+    check(moved && weather.locationName == "Boise" && !weather.enabled && !tournaments.enabled,
+          "A new helper location must update the city without turning cards back on")
+    // A city looked up in Options is the user's choice.
+    var manual = WeatherSettings()
+    manual.locationName = "Austin"
+    manual.latitude = 30.2672
+    manual.longitude = -97.7431
+    var manualTournaments = TournamentSettings()
+    let replaced = manual.apply(helperLocation: dallas, tournaments: &manualTournaments)
+    check(!replaced && manual.locationName == "Austin" && !manual.enabled && !manualTournaments.enabled
+          && !manual.locationFromHelper,
+          "A looked-up city must not be replaced by the helper's")
 }
 
 func checkPhotosBridge() {
@@ -338,6 +396,9 @@ func checkPhotosBridge() {
     check(PhotosBridge.exportDirectory(home: URL(fileURLWithPath: "/Users/x")).path
           == "/Users/x/Pictures/Pickleball Photos",
           "The helper must export to Pictures, which needs no extra permission")
+    check(PhotosBridge.helperInstallPath == "/Applications/\(PhotosBridge.helperAppName).app"
+          && PhotosBridge.helperInstallPaths.contains("/Applications/Pickleball Photos.app"),
+          "The renamed helper must still be found under its old name")
     check(PhotosBridge.legacyBridgeDirectory(home: URL(fileURLWithPath: "/Users/x")).path
           == "/Users/x/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Application Support/Pickleball Photos",
           "The pre-2.9 export must still be read from the screensaver host's container")

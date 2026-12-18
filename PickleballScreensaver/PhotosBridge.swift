@@ -1,8 +1,9 @@
 import AppKit
 import Darwin
 
-/// Shared contract between the screensaver and the "Pickleball Photos" menu
-/// bar helper. Compiled into both.
+/// Shared contract between the screensaver and the "Pickleball Screensaver
+/// Helper" menu bar app (called Pickleball Photos before 2.10) for Photos
+/// albums. Compiled into both. `LocationBridge.swift` covers location.
 ///
 /// macOS runs a `.saver` inside Apple's sandboxed `legacyScreenSaver` host,
 /// and Photos privacy (TCC) checks that host, not this bundle, so the saver
@@ -19,8 +20,15 @@ import Darwin
 /// other apps" prompt for that Apple app's container.)
 enum PhotosBridge {
     static let helperBundleIdentifier = "com.pickleball.screensaver.photos-helper"
-    static let helperAppName = "Pickleball Photos"
-    static let helperInstallPath = "/Applications/Pickleball Photos.app"
+    /// Unchanged by the rename, so Photos access, the album choice and the
+    /// login item carry over.
+    static let helperAppName = "Pickleball Screensaver Helper"
+    static let helperInstallPath = "/Applications/Pickleball Screensaver Helper.app"
+    /// Where the helper was installed while it was called Pickleball Photos.
+    static let legacyHelperInstallPath = "/Applications/Pickleball Photos.app"
+    static let helperInstallPaths = [helperInstallPath, legacyHelperInstallPath]
+    /// The export folder keeps its name: users' saved folder choices point at it.
+    static let exportFolderName = "Pickleball Photos"
     static let hostContainerIdentifier = "com.apple.ScreenSaver.Engine.legacyScreenSaver"
     static let manifestFileName = "manifest.json"
     /// Longest edge of exported and decoded images.
@@ -41,7 +49,7 @@ enum PhotosBridge {
     /// The folder the helper exports to and the user chooses in Options.
     static func exportDirectory(home: URL = realHomeDirectory) -> URL {
         home.appendingPathComponent("Pictures", isDirectory: true)
-            .appendingPathComponent(helperAppName, isDirectory: true)
+            .appendingPathComponent(exportFolderName, isDirectory: true)
     }
 
     /// Where helpers before 2.9 exported: inside the screensaver host's
@@ -51,7 +59,7 @@ enum PhotosBridge {
         home.appendingPathComponent("Library/Containers", isDirectory: true)
             .appendingPathComponent(hostContainerIdentifier, isDirectory: true)
             .appendingPathComponent("Data/Library/Application Support", isDirectory: true)
-            .appendingPathComponent(helperAppName, isDirectory: true)
+            .appendingPathComponent(exportFolderName, isDirectory: true)
     }
 
     /// Whether `directory` holds a helper export (a readable manifest).
@@ -59,13 +67,13 @@ enum PhotosBridge {
         loadManifest(from: directory) != nil
     }
 
-    /// Whether the helper app is installed. The Photos picture source is
-    /// offered only when it is. Replaceable so tests can simulate both cases.
+    /// Whether the helper app is installed. The Photos picture source and
+    /// Use My Location are offered only when it is. Replaceable so tests can simulate both cases.
     static var isHelperInstalled: () -> Bool = {
         if NSWorkspace.shared.urlForApplication(withBundleIdentifier: helperBundleIdentifier) != nil {
             return true
         }
-        return FileManager.default.fileExists(atPath: helperInstallPath)
+        return helperInstallPaths.contains(where: FileManager.default.fileExists(atPath:))
     }
 
     static func loadManifest(from directory: URL) -> PhotosBridgeManifest? {
@@ -147,13 +155,13 @@ struct PhotosBridgeManifest: Codable, Equatable {
         let title = albumTitle.map { "“\($0)”" } ?? "the chosen album"
         switch status {
         case .ok:
-            return "Showing \(title): \(files.count) photo\(files.count == 1 ? "" : "s"). Change the album from the Pickleball Photos menu bar icon."
+            return "Showing \(title): \(files.count) photo\(files.count == 1 ? "" : "s"). Change the album from the \(PhotosBridge.helperAppName) menu bar icon."
         case .noAccess:
-            return "Pickleball Photos needs Photos access. Open it from the menu bar and choose Grant Photos Access."
+            return "\(PhotosBridge.helperAppName) needs Photos access. Open it from the menu bar and choose Grant Photos Access."
         case .noAlbum:
-            return "Choose an album from the Pickleball Photos menu bar icon."
+            return "Choose an album from the \(PhotosBridge.helperAppName) menu bar icon."
         case .albumMissing:
-            return "The chosen album is no longer in Photos. Choose another from the Pickleball Photos menu bar icon."
+            return "The chosen album is no longer in Photos. Choose another from the \(PhotosBridge.helperAppName) menu bar icon."
         case .empty:
             return "\(albumTitle.map { "“\($0)”" } ?? "The chosen album") has no still photos yet."
         }

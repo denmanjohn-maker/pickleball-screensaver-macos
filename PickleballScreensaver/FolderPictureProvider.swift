@@ -54,7 +54,7 @@ final class FolderPictureProvider: PictureProviding {
     }
 
     /// A directory this process can already read, limited to the named files.
-    /// Used for the Pickleball Photos helper's export folder.
+    /// Used for the helper's export folder.
     init(directory: URL, allowedFiles: [String]) {
         folder = directory
         securityScoped = false
@@ -137,7 +137,7 @@ final class FolderPictureProvider: PictureProviding {
     }
 }
 
-/// Photos album images exported by the Pickleball Photos helper. Re-reads the
+/// Photos album images exported by the Pickleball Screensaver Helper. Re-reads the
 /// manifest at most once a minute and switches to the new set when the helper
 /// re-syncs. It never reports itself unavailable, so an album chosen later
 /// (or after a helper restart) still appears without reopening Options. When
