@@ -119,20 +119,41 @@ def check(condition, message):
 root = ET.parse("installer/Distribution.xml").getroot()
 choices = {c.get("id"): c for c in root.findall("choice")}
 outline = [line.get("choice") for line in root.find("choices-outline")]
-check(outline == ["screensaver", "photos-helper"], "Installer must offer the screensaver and the Photos helper")
-saver, helper = choices["screensaver"], choices["photos-helper"]
+check(outline == ["screensaver", "helper"], "Installer must offer the screensaver and the helper")
+saver, helper = choices["screensaver"], choices["helper"]
 check(saver.get("enabled") == "false" and saver.get("selected") == "true", "Screensaver choice must be required")
-check(helper.get("start_selected") == "true" and helper.get("start_enabled") == "true", "Photos helper must be opt-out")
+check(helper.get("start_selected") == "true" and helper.get("start_enabled") == "true", "Helper must be opt-out")
 check(root.find("options").get("customize") == "always", "Installer must show the choices")
 refs = {r.get("id"): (r.text or "").strip() for r in root.findall("pkg-ref") if r.text}
 check(refs == {
     "com.pickleball.screensaver.pkg": "PickleballScreensaver-component.pkg",
-    "com.pickleball.screensaver.photos-helper.pkg": "PickleballPhotos-component.pkg",
+    "com.pickleball.screensaver.photos-helper.pkg": "PickleballHelper-component.pkg",
 }, "Installer package references must match the Makefile")
 makefile = open("Makefile").read()
 for name in refs.values():
     check(name in makefile, f"Makefile does not build {name}")
 check(os.access("installer/helper-scripts/postinstall", os.X_OK), "Helper postinstall must be executable")
+import plistlib, re
+helper_plist = plistlib.load(open("PhotosHelper/Info.plist", "rb"))
+saver_plist = plistlib.load(open("PickleballScreensaver/Info.plist", "rb"))
+helper_name = re.search(r"^HELPER_NAME\s*=\s*(.+)$", makefile, re.M).group(1).strip()
+bridge = open("PickleballScreensaver/PhotosBridge.swift").read()
+postinstall = open("installer/helper-scripts/postinstall").read()
+check(helper_plist["CFBundleExecutable"] == helper_name and helper_plist["CFBundleName"] == helper_name,
+      "Helper Info.plist name must match the Makefile")
+check(f'helperAppName = "{helper_name}"' in bridge and f'"/Applications/{helper_name}.app"' in bridge,
+      "PhotosBridge must name the helper as the Makefile does")
+check(f'name="{helper_name}"' in postinstall, "Helper postinstall must open the app the Makefile builds")
+check(helper_plist["CFBundleIdentifier"] == "com.pickleball.screensaver.photos-helper",
+      "Helper bundle identifier must not change: Photos access and the album choice follow it")
+for key in ("NSPhotoLibraryUsageDescription", "NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription"):
+    check(helper_plist.get(key), f"Helper Info.plist needs {key}")
+entitlements = plistlib.load(open("PhotosHelper/PhotosHelper.entitlements", "rb"))
+for key in ("com.apple.security.personal-information.photos-library",
+            "com.apple.security.personal-information.location"):
+    check(entitlements.get(key) is True, f"Helper entitlements need {key}")
+check(helper_plist["CFBundleShortVersionString"] == saver_plist["CFBundleShortVersionString"],
+      "Helper and screensaver versions must match")
 print("All installer checks passed")
 INSTALLER
 

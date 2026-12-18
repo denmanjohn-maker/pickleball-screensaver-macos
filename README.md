@@ -25,7 +25,7 @@ preserved.
 | Rally Painting | Team-colored brushstrokes build up on a dark court across rallies, then gently dissolve when a game ends. Older strokes fade out during long games to keep the artwork bounded. |
 | Sun-Faded Rec League | A nostalgic community court in weathered olive, faded teal, and warm cream, with subtle sun-worn grain. |
 | Saturday Broadcast | Saturated teal and navy, golden court lines, broadcast-style accents, and a faint CRT scanline finish. |
-| Picture Reveal | A selected photo hides under a silver court. The ball's path erases the cover in stripes, revealing more of the picture as the game goes on; each finished game shows the whole photo, then a new one starts covered. Use a Photos album (through the optional Pickleball Photos menu bar helper), a security-scoped local folder, or random [Lorem Picsum](https://picsum.photos) photos; a built-in image is used offline. |
+| Picture Reveal | A selected photo hides under a silver court. The ball's path erases the cover in stripes, revealing more of the picture as the game goes on; each finished game shows the whole photo, then a new one starts covered. Use a Photos album (through the optional Pickleball Screensaver Helper menu bar app), a security-scoped local folder, or random [Lorem Picsum](https://picsum.photos) photos; a built-in image is used offline. |
 | Love Match | Valentine's Day: a rose court with heart decals, upside-down-heart paddles, a Cupid's-arrow ball, heart bursts on bounces, hearts floating up the sky, and a Cupids vs Sweethearts scoreboard that calls zero "LOVE". |
 | Haunted Court | Halloween: glowing orange lines on a moonlit court, cobwebbed corners, jack-o'-lantern paddles, a glowing eyeball for a ball, slime splats, tiny ghosts off every paddle, a dangling spider, bats, green fog, and Ghouls vs Goblins on the scoreboard. |
 | Candy Cane Classic | Christmas: evergreen and crimson court with candy-cane lines, twinkling string lights on a tinsel net, Christmas-tree paddles, a snowball that splats on every bounce, falling snow, and Elves vs Reindeer on the scoreboard. |
@@ -76,7 +76,7 @@ position outside the kitchen before volleying.
 
 ## Weather
 
-Weather comes from the free [Open-Meteo](https://open-meteo.com) API — no API key needed. In the screensaver's **Options…** sheet, check **Show weather**, type a city, click **Look Up**, and pick °F or °C. The forecast refreshes every 30 minutes while the screensaver runs.
+Weather comes from the free [Open-Meteo](https://open-meteo.com) API — no API key needed. With the **Pickleball Screensaver Helper** installed (the installer adds it by default) and allowed to use Location Services, there is nothing to set up: the helper finds the nearest major city and the weather and tournament cards turn on by themselves. Otherwise, or to pick another city, open the screensaver's **Options…** sheet, check **Show weather**, type a city, click **Look Up**, and pick °F or °C; **Use My Location** switches back to the helper's city. The forecast refreshes every 30 minutes while the screensaver runs.
 When weather is enabled, subtle background ambience follows the current
 conditions and location-local daylight; without weather, the background still
 uses the Mac's local time of day.
@@ -116,20 +116,32 @@ To install it for the current user:
 make install
 ```
 
-### Photos albums: the Pickleball Photos helper
+### Location and Photos albums: the Pickleball Screensaver Helper
 
 macOS runs screen savers inside Apple's own host process, so a `.saver` never
-appears under **Privacy & Security → Photos** and can't be granted access.
-Albums go through **Pickleball Photos** instead: a small menu bar app that the
-installer adds by default (uncheck it under **Customize** to skip it). It asks
+appears under **Privacy & Security → Location Services** or **Photos** and
+can't be granted either. Both go through **Pickleball Screensaver Helper**
+instead: a small menu bar app that the installer adds by default (uncheck it
+under **Customize** to skip it). It was called Pickleball Photos before 2.10;
+installing 2.10 replaces that app and keeps its Photos access and album.
+
+**Location.** The helper asks for Location Services access and passes the
+screen saver one place: the nearest of the ~25 metros the tournament API
+tracks when you are within 60 miles of one, otherwise your town with rounded
+coordinates. Your exact location stays in the helper. If weather was never set
+up, the weather and tournament cards turn on with that city; a city you looked
+up in Options is never replaced, and unchecking the cards is respected.
+
+**Photos.** It asks
 for Photos access, lets you choose an album from its menu, and keeps up to 500
 of the album's newest photos as resized JPEGs (location and other metadata
 removed) in **Pictures › Pickleball Photos**. It re-syncs when the album
 changes. Nothing is uploaded. The screen saver can't read that folder until you
 choose it once: in the screen saver's **Options…**, set **Picture Reveal** to
 the Photos album source and click **Choose Pickleball Photos Folder…**. Photos
-access is the only permission the helper needs (no Full Disk Access). Without
-the helper, Options doesn't offer the Photos source.
+and Location are the only permissions the helper uses (no Full Disk Access),
+and each is optional. Without the helper, Options doesn't offer the Photos
+source or **Use My Location**.
 
 For local testing, `make install-helper` builds the helper, copies it to
 `/Applications`, and opens it.

@@ -32,7 +32,7 @@ final class AlbumExporter {
         case writeFailed(String)
     }
 
-    private let queue = DispatchQueue(label: "com.pickleball.screensaver.photos-helper.export", qos: .utility)
+    private let queue = DispatchQueue(label: "\(PhotosBridge.helperBundleIdentifier).export", qos: .utility)
     private let imageManager = PHImageManager.default()
     // Main-thread state: one export at a time, and requests made meanwhile
     // collapse into a single rerun with the latest album.

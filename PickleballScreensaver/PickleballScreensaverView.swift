@@ -391,6 +391,10 @@ class PickleballScreensaverView: ScreenSaverView {
 
     // Nearby tournaments (fetched by TournamentProvider from the animation loop)
     private var tournamentProvider: TournamentProvider?
+    /// Bumped when a provider is replaced, so the rail's cache key can't
+    /// match one from the provider before it.
+    private var widgetGeneration = 0
+    private var helperLocationClient: HelperLocationClient?
 
     // Drill of the day (deterministic per calendar day)
     private var drillEnabled = true
@@ -520,18 +524,45 @@ class PickleballScreensaverView: ScreenSaverView {
         let drillSettings = DrillSettings.load()
         drillEnabled = drillSettings.drillEnabled
         drillLevel = drillSettings.drillLevel
-        // Networking stays out of the tiny System Settings preview
-        if !isPreview {
-            let weatherSettings = WeatherSettings.load()
-            if weatherSettings.enabled && weatherSettings.hasLocation {
-                weatherProvider = WeatherProvider(settings: weatherSettings)
-            }
-            let tournamentSettings = TournamentSettings.load()
-            if tournamentSettings.enabled && weatherSettings.hasLocation {
-                tournamentProvider = TournamentProvider(settings: tournamentSettings, weatherSettings: weatherSettings)
-            }
-        }
+        rebuildWidgetProviders()
+    }
 
+    /// Creates, replaces or drops the weather and tournament providers to
+    /// match the saved settings. A provider whose settings haven't changed is
+    /// kept, with its fetched data.
+    private func rebuildWidgetProviders() {
+        // Networking stays out of the tiny System Settings preview
+        guard !isPreview else { return }
+        let weatherSettings = WeatherSettings.load()
+        let tournamentSettings = TournamentSettings.load()
+        if !(weatherSettings.enabled && weatherSettings.hasLocation) {
+            if weatherProvider != nil { weatherProvider = nil; widgetGeneration &+= 1 }
+        } else if weatherProvider?.settings != weatherSettings {
+            weatherProvider = WeatherProvider(settings: weatherSettings)
+            widgetGeneration &+= 1
+        }
+        if !(tournamentSettings.enabled && weatherSettings.hasLocation) {
+            if tournamentProvider != nil { tournamentProvider = nil; widgetGeneration &+= 1 }
+        } else if tournamentProvider?.settings != tournamentSettings
+                    || tournamentProvider?.weatherSettings != weatherSettings {
+            tournamentProvider = TournamentProvider(settings: tournamentSettings, weatherSettings: weatherSettings)
+            widgetGeneration &+= 1
+        }
+        atmosphereDirty = true
+    }
+
+    /// In a window (never the preview harness or tests), ask the helper for
+    /// the weather city. A first answer turns the weather and tournament
+    /// cards on; see `WeatherSettings.apply(helperLocation:tournaments:)`.
+    private func startHelperLocation() {
+        guard !isPreview, helperLocationClient == nil else { return }
+        let client = HelperLocationClient { [weak self] place in
+            // Another display's view may have saved it already; rebuild either way.
+            WeatherSettings.adopt(helperLocation: place)
+            self?.rebuildWidgetProviders()
+        }
+        helperLocationClient = client
+        client.start()
     }
 
     private func rebuildPictureProvider() {
@@ -547,7 +578,7 @@ class PickleballScreensaverView: ScreenSaverView {
         case .online:
             pictureProvider = PictureProvider()
         case .photos:
-            // Album photos come from the Pickleball Photos helper. Without it
+            // Album photos come from the Pickleball Screensaver Helper. Without it
             // the source isn't offered, and a saved choice falls back to online
             // photos until the helper is installed again.
             // It exports to a folder chosen once in Options; until then, read
@@ -1246,7 +1277,7 @@ class PickleballScreensaverView: ScreenSaverView {
     /// The rail's key, or nil when it shows no card.
     private func railKey(common: String, drill: Drill?) -> String? {
         guard weatherProvider?.snapshot != nil || tournamentProvider != nil || drill != nil else { return nil }
-        return common + "|w\(weatherProvider?.revision ?? -1)|t\(tournamentProvider?.revision ?? -1)"
+        return common + "|g\(widgetGeneration)|w\(weatherProvider?.revision ?? -1)|t\(tournamentProvider?.revision ?? -1)"
             + "|d\(drill?.name ?? "-")"
     }
 
@@ -3262,6 +3293,7 @@ class PickleballScreensaverView: ScreenSaverView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil && !layerMode { setUpLayers() }
+        if window != nil { startHelperLocation() }
         if layerMode { layoutLayers() }
     }
 
@@ -3474,6 +3506,7 @@ class PickleballScreensaverView: ScreenSaverView {
         }
         self.pictureSettings = newPictureSettings
         self.rebuildPictureProvider()
+        self.rebuildWidgetProviders()
         self.renderSettings = RenderSettings.load()
         self.governor.pinnedFull = self.renderSettings.fullResolution
         if self.layerMode { self.applyRenderScale() }

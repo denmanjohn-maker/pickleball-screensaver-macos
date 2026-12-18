@@ -2,9 +2,10 @@
 <!--
   Product installer for Pickleball Screensaver (built by `make pkg`).
   customize="always" opens the Installation Type pane with both choices
-  visible. The screensaver is required; Pickleball Photos is selected by
-  default and can be unchecked. Without it, the screensaver hides the
-  Photos album source for Picture Reveal.
+  visible. The screensaver is required; Pickleball Screensaver Helper is
+  selected by default and can be unchecked. Without it, the screensaver hides
+  the Photos album source for Picture Reveal, and the weather and tournament
+  cards need a city typed into Options.
 -->
 <installer-gui-script minSpecVersion="2">
     <title>Pickleball Screensaver</title>
@@ -16,7 +17,7 @@
 
     <choices-outline>
         <line choice="screensaver"/>
-        <line choice="photos-helper"/>
+        <line choice="helper"/>
     </choices-outline>
 
     <choice id="screensaver"
@@ -26,13 +27,13 @@
         <pkg-ref id="com.pickleball.screensaver.pkg"/>
     </choice>
 
-    <choice id="photos-helper"
-            title="Pickleball Photos (menu bar helper)"
-            description="Lets Picture Reveal show photos from an album in your Photos library. A small menu bar app asks for Photos access, lets you pick an album, and keeps resized copies (with location and other metadata removed) where only the screen saver reads them. Nothing is uploaded. Leave this unchecked to use only online photos or a folder you choose."
+    <choice id="helper"
+            title="Pickleball Screensaver Helper (menu bar app)"
+            description="Does two things the screen saver can't ask permission for itself. With Location access, it finds the nearest major city so the weather and nearby-tournament cards show up without any setup; only that city is passed to the screen saver. With Photos access, it lets Picture Reveal show an album from your Photos library, keeping resized copies (with location and other metadata removed) in Pictures › Pickleball Photos. Nothing is uploaded. Leave this unchecked to type a city in Options and use only online photos or a folder you choose."
             start_selected="true" start_enabled="true">
         <pkg-ref id="com.pickleball.screensaver.photos-helper.pkg"/>
     </choice>
 
     <pkg-ref id="com.pickleball.screensaver.pkg" onConclusion="none">PickleballScreensaver-component.pkg</pkg-ref>
-    <pkg-ref id="com.pickleball.screensaver.photos-helper.pkg" onConclusion="none">PickleballPhotos-component.pkg</pkg-ref>
+    <pkg-ref id="com.pickleball.screensaver.photos-helper.pkg" onConclusion="none">PickleballHelper-component.pkg</pkg-ref>
 </installer-gui-script>

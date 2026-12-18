@@ -1,4 +1,5 @@
 import AppKit
+import CoreLocation
 import Photos
 import ServiceManagement
 
@@ -6,15 +7,19 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     private enum Keys {
         static let album = "AlbumIdentifier"
         static let configuredLoginItem = "ConfiguredLoginItem"
+        static let loginItemPath = "LoginItemPath"
+        static let loginItemWanted = "LoginItemWanted"
     }
 
     private static let photosPrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos")!
+    private static let locationPrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!
     private static let screenSaverSettingsURL = URL(string: "x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension")!
     /// Catches iCloud downloads and edits Photos doesn't report as album changes.
     private static let periodicSync: TimeInterval = 6 * 60 * 60
 
     private let defaults = UserDefaults.standard
     private let exporter = AlbumExporter()
+    private let location = LocationService()
     private var statusItem: NSStatusItem!
     private var statusText = "Starting…"
     private var syncing = false
@@ -31,28 +36,38 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "photo.on.rectangle.angled",
-                                accessibilityDescription: "Pickleball Photos")
+            let image = NSImage(systemSymbolName: "figure.pickleball",
+                                accessibilityDescription: PhotosBridge.helperAppName)
+                ?? NSImage(systemSymbolName: "photo.on.rectangle.angled",
+                           accessibilityDescription: PhotosBridge.helperAppName)
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "Pickleball Photos"
+            button.toolTip = PhotosBridge.helperAppName
         }
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
 
-        configureLoginItemOnFirstLaunch()
+        configureLoginItem()
         periodicTimer = Timer.scheduledTimer(timeInterval: Self.periodicSync, target: self,
-                                             selector: #selector(syncNow(_:)), userInfo: nil, repeats: true)
+                                             selector: #selector(periodicRefresh(_:)), userInfo: nil, repeats: true)
+        location.start()
 
         switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
         case .notDetermined:
             statusText = "Photos access needed"
+            // Location is asked once the Photos prompt is answered, so the two don't stack.
             requestAccess()
         default:
             startObservingIfAuthorized()
             sync()
+            location.requestAccessIfNeeded()
         }
+    }
+
+    @objc private func periodicRefresh(_ sender: Any?) {
+        sync()
+        location.refresh()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -77,6 +92,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             DispatchQueue.main.async {
                 self.startObservingIfAuthorized()
                 self.sync()
+                self.location.requestAccessIfNeeded()
                 if AlbumExporter.isAuthorized(status), self.albumIdentifier == nil {
                     // First run: open the menu so the album choice is obvious.
                     self.showMenu()
@@ -175,12 +191,12 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Pickleball Photos", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit \(PhotosBridge.helperAppName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
     }
 
-    /// The one permission the helper needs, with its state or the action
-    /// that grants it. It exports to ~/Pictures, which needs no other grant.
+    /// The helper's two permissions, each with its state or the action that
+    /// grants it. It exports to ~/Pictures, which needs no other grant.
     private func addPermissionItems(to menu: NSMenu) {
         menu.addItem(.sectionHeader(title: "Permissions"))
 
@@ -199,6 +215,41 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         }
         photos.target = self
         menu.addItem(photos)
+
+        let place: NSMenuItem
+        switch location.status {
+        case .notDetermined, .denied, .restricted:
+            place = NSMenuItem(title: "Grant Location Access…", action: #selector(grantLocation(_:)), keyEquivalent: "")
+        default:
+            place = NSMenuItem(title: "Location", action: nil, keyEquivalent: "")
+            place.state = .on
+        }
+        place.target = self
+        menu.addItem(place)
+
+        let city = NSMenuItem(title: locationText, action: nil, keyEquivalent: "")
+        city.isEnabled = false
+        menu.addItem(city)
+    }
+
+    /// What the screensaver's weather and tournament cards are told.
+    private var locationText: String {
+        if let place = location.place, location.isAuthorized {
+            return "Weather and tournaments: \(place.displayName)"
+        }
+        if !location.isAuthorized {
+            return "Location sets the weather and tournament city"
+        }
+        return location.failed ? "Couldn't find this Mac's location yet" : "Finding this Mac's city…"
+    }
+
+    @objc private func grantLocation(_ sender: Any?) {
+        if location.status == .notDetermined {
+            location.requestAccessIfNeeded()
+        } else {
+            // Once denied, macOS won't ask again; the user turns it on in Settings.
+            NSWorkspace.shared.open(Self.locationPrivacyURL)
+        }
     }
 
     @objc private func showFolder(_ sender: Any?) {
@@ -236,9 +287,17 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
 
     // MARK: Login item
 
-    private func configureLoginItemOnFirstLaunch() {
-        guard !defaults.bool(forKey: Keys.configuredLoginItem) else { return }
+    /// Opens at login from the first launch on. The rename to Pickleball
+    /// Screensaver Helper moved the app, so register again from the new path
+    /// unless Open at Login was turned off here.
+    private func configureLoginItem() {
+        let path = Bundle.main.bundlePath
+        let firstLaunch = !defaults.bool(forKey: Keys.configuredLoginItem)
+        let moved = defaults.string(forKey: Keys.loginItemPath) != path
+        let wanted = defaults.object(forKey: Keys.loginItemWanted) as? Bool ?? true
         defaults.set(true, forKey: Keys.configuredLoginItem)
+        defaults.set(path, forKey: Keys.loginItemPath)
+        guard firstLaunch || (moved && wanted), SMAppService.mainApp.status != .enabled else { return }
         try? SMAppService.mainApp.register()
     }
 
@@ -247,8 +306,10 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         do {
             if service.status == .enabled {
                 try service.unregister()
+                defaults.set(false, forKey: Keys.loginItemWanted)
             } else {
                 try service.register()
+                defaults.set(true, forKey: Keys.loginItemWanted)
             }
         } catch {
             statusText = "Couldn't change Open at Login: \(error.localizedDescription)"
