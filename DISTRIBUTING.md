@@ -137,7 +137,8 @@ you don't need the disk image.
    to skip automatic location and Photos album support.
 3. Open **System Settings → Screen Saver** and select it.
 4. If the helper was installed, it asks for Photos and Location access on
-   first launch (its only permissions; Full Disk Access is not needed). With
+   first launch, and to control Music when a playlist is first loaded (its only
+   permissions; Full Disk Access is not needed). With
    Location allowed, the weather and tournament cards appear the next time the
    screen saver runs. For Photos, allow it, then
    choose an album from its menu bar icon; the photos appear in **Pictures ›

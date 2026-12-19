@@ -24,8 +24,8 @@ VERSION    = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionStri
 BUILD_NUMBER = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" $(PLIST_SRC))
 
 # Pickleball Screensaver Helper: the menu bar app that exports a Photos album
-# for Picture Reveal and finds the weather city (a .saver can't be granted
-# Photos or Location access itself). The app name has spaces, so make tracks
+# for Picture Reveal, finds the weather city and plays a Music playlist (a
+# .saver can't be granted Photos or Location access, or control Music, itself). The app name has spaces, so make tracks
 # it through a stamp file and recipes quote it.
 HELPER_NAME    = Pickleball Screensaver Helper
 # The helper's name before 2.10; installs and uninstalls remove that app.
@@ -33,7 +33,8 @@ OLD_HELPER_NAME = Pickleball Photos
 HELPER_APP     = $(BUILD_DIR)/$(HELPER_NAME).app
 HELPER_STAMP   = $(BUILD_DIR)/helper.stamp
 HELPER_SOURCES = $(wildcard PhotosHelper/*.swift) PickleballScreensaver/PhotosBridge.swift \
-                 PickleballScreensaver/LocationBridge.swift
+                 PickleballScreensaver/LocationBridge.swift \
+                 PickleballScreensaver/MusicBridge.swift
 HELPER_PLIST   = PhotosHelper/Info.plist
 HELPER_ENTITLEMENTS = PhotosHelper/PhotosHelper.entitlements
 HELPER_ARCH_BINS = $(foreach arch,$(ARCHS),$(BUILD_DIR)/helper-$(arch)/PickleballHelper)

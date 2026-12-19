@@ -116,11 +116,12 @@ To install it for the current user:
 make install
 ```
 
-### Location and Photos albums: the Pickleball Screensaver Helper
+### Location, Photos albums and music: the Pickleball Screensaver Helper
 
 macOS runs screen savers inside Apple's own host process, so a `.saver` never
-appears under **Privacy & Security → Location Services** or **Photos** and
-can't be granted either. Both go through **Pickleball Screensaver Helper**
+appears under **Privacy & Security → Location Services**, **Photos** or
+**Automation** and can't be granted any of them. All three go through
+**Pickleball Screensaver Helper**
 instead: a small menu bar app that the installer adds by default (uncheck it
 under **Customize** to skip it). It was called Pickleball Photos before 2.10;
 installing 2.10 replaces that app and keeps its Photos access and album.
@@ -138,10 +139,22 @@ of the album's newest photos as resized JPEGs (location and other metadata
 removed) in **Pictures › Pickleball Photos**. It re-syncs when the album
 changes. Nothing is uploaded. The screen saver can't read that folder until you
 choose it once: in the screen saver's **Options…**, set **Picture Reveal** to
-the Photos album source and click **Choose Pickleball Photos Folder…**. Photos
-and Location are the only permissions the helper uses (no Full Disk Access),
-and each is optional. Without the helper, Options doesn't offer the Photos
-source or **Use My Location**.
+the Photos album source and click **Choose Pickleball Photos Folder…**.
+
+**Music.** Under **Music** in the helper's menu, choose one of your Music
+playlists (**Load Playlists from Music…** opens Music the first time) and a
+play order: **Repeat** or **Shuffle and Repeat**. macOS asks once whether the
+helper may control Music. When the screen saver starts, the helper plays the
+playlist and a **Now Playing** card above the drill shows the track, artist,
+album, album art and progress; when the screen saver ends, the helper pauses
+what it started. Music you were already listening to is left alone: the card
+shows it, and it keeps playing afterwards. The helper sets Music's own shuffle
+and repeat settings when it starts the playlist. Uncheck **Play music and show
+Now Playing** in the screen saver's **Options…** to turn all of this off.
+
+Photos, Location and controlling Music are the only permissions the helper
+uses (no Full Disk Access), and each is optional. Without the helper, Options
+doesn't offer the Photos source, **Use My Location** or the music checkbox.
 
 For local testing, `make install-helper` builds the helper, copies it to
 `/Applications`, and opens it.

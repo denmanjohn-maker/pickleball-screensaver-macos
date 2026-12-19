@@ -25,6 +25,7 @@
 //   --weather=CODE [--day|--night] [--local-time=HH:MM]  synthetic ambience
 //   --widgets[=METRO]  show the weather and tournament cards with fixed sample data
 //                  (no network) for a tracked metro, default Dallas
+//   --now-playing  show the Now Playing card with a fixed sample track (no helper, no Music)
 //   --blacklight / --classic     legacy appearance overrides
 //   --picture=PATH image hidden under the Picture Reveal court (default: bundled background.png)
 //   --force-drop / --force-drive every third shot is a drop / drive
@@ -273,6 +274,7 @@ if args.contains("--widgets") || flagValue("widgets") != nil {
     let start = dateBase.map { Date(timeIntervalSince1970: $0 + startClock) } ?? Date()
     view.setPreviewWidgets(metro: metro, date: start)
 }
+if args.contains("--now-playing") { view.setPreviewNowPlaying() }
 
 // Fill microbenchmark: the same translucent full-bitmap fill through each color
 // path, to see which ones CoreGraphics converts per pixel.

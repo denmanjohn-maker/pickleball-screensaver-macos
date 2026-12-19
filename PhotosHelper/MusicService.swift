@@ -1,0 +1,310 @@
+import AppKit
+import ImageIO
+import OSLog
+import UniformTypeIdentifiers
+
+/// Plays the chosen Music playlist while the screensaver runs and tells the
+/// saver what is playing (see `MusicBridge.swift`). The saver can't send
+/// Apple Events from its sandbox; the helper can, once the user allows it to
+/// control Music (Privacy & Security › Automation).
+///
+/// Music that was already playing when the screensaver started is left
+/// alone: it is reported, never replaced, and not paused afterwards. Only
+/// playback the helper started is paused when the screensaver stops.
+final class MusicService: NSObject {
+    enum Order: String {
+        case inOrder = "repeat"
+        case shuffle
+
+        var title: String { self == .shuffle ? "Shuffle and Repeat" : "Repeat" }
+    }
+
+    enum Access {
+        case unknown, granted, denied
+    }
+
+    struct Playlist: Equatable {
+        var identifier: String
+        var name: String
+    }
+
+    private enum Keys {
+        static let playlistID = "MusicPlaylistID"
+        static let playlistName = "MusicPlaylistName"
+        static let order = "MusicOrder"
+        static let granted = "MusicAccessGranted"
+    }
+
+    private static let musicBundleIdentifier = "com.apple.Music"
+    /// Music's own broadcast of each track change, pause and resume.
+    private static let playerInfoNotification = "com.apple.Music.playerInfo"
+    /// Posted by macOS when any screensaver ends. The host doesn't always
+    /// tell a saver it stopped, so this backs up the saver's own notification.
+    private static let screenSaverStoppedNotification = "com.apple.screensaver.didstop"
+    /// Apple Events: the user declined to let this app control Music.
+    private static let notPermittedError = -1743
+    /// Sides of the artwork sent to the saver, tried in turn until one fits.
+    private static let artworkSides = [200, 144, 96]
+    private static let log = Logger(subsystem: PhotosBridge.helperBundleIdentifier, category: "music")
+
+    private let defaults = UserDefaults.standard
+    /// The screensaver is running.
+    private var active = false
+    private var startedPlayback = false
+    /// The artwork the saver already has.
+    private var sentArtKey: String?
+    private(set) var access: Access
+    /// The user's playlists, as last read from Music.
+    private(set) var playlists: [Playlist] = []
+
+    override init() {
+        access = UserDefaults.standard.bool(forKey: Keys.granted) ? .granted : .unknown
+        super.init()
+    }
+
+    deinit {
+        DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    // MARK: Settings
+
+    var playlistIdentifier: String? { defaults.string(forKey: Keys.playlistID) }
+    var playlistName: String? { defaults.string(forKey: Keys.playlistName) }
+
+    var order: Order {
+        get { defaults.string(forKey: Keys.order).flatMap(Order.init(rawValue:)) ?? .inOrder }
+        set { defaults.set(newValue.rawValue, forKey: Keys.order) }
+    }
+
+    func choose(_ playlist: Playlist?) {
+        defaults.set(playlist?.identifier, forKey: Keys.playlistID)
+        defaults.set(playlist?.name, forKey: Keys.playlistName)
+    }
+
+    /// One line for the helper's menu.
+    var statusText: String {
+        if access == .denied { return "Allow Music under Privacy & Security › Automation" }
+        guard let name = playlistName, playlistIdentifier != nil else {
+            return "Choose a playlist to play with the screensaver"
+        }
+        return "Plays “\(name)” when the screensaver starts"
+    }
+
+    var isMusicRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.musicBundleIdentifier).isEmpty
+    }
+
+    // MARK: Lifecycle
+
+    /// Follows the screensaver and Music.
+    func start() {
+        let center = DistributedNotificationCenter.default()
+        // A menu bar app is never the active app, so don't let delivery wait for that.
+        for (name, selector) in [(MusicBridge.startNotification, #selector(screenSaverStarted(_:))),
+                                 (MusicBridge.stopNotification, #selector(screenSaverStopped(_:))),
+                                 (Self.screenSaverStoppedNotification, #selector(screenSaverStopped(_:))),
+                                 (Self.playerInfoNotification, #selector(playerChanged(_:)))] {
+            center.addObserver(self, selector: selector, name: Notification.Name(name),
+                               object: nil, suspensionBehavior: .deliverImmediately)
+        }
+    }
+
+    /// Each display's view posts this, so a second one only gets the report again.
+    @objc private func screenSaverStarted(_ note: Notification) {
+        sentArtKey = nil   // a view that just started listening has no artwork yet
+        if !active {
+            active = true
+            startedPlayback = false
+            // Already listening to something: leave it be.
+            let alreadyPlaying = playerState()?.state == .playing
+            if !alreadyPlaying, let identifier = playlistIdentifier, Self.isPersistentID(identifier) {
+                startedPlayback = play(playlist: identifier)
+            }
+        }
+        report()
+    }
+
+    @objc private func screenSaverStopped(_ note: Notification) {
+        guard active else { return }
+        active = false
+        sentArtKey = nil
+        guard startedPlayback else { return }
+        startedPlayback = false
+        if isMusicRunning { _ = run("tell application \"Music\" to pause") }
+    }
+
+    @objc private func playerChanged(_ note: Notification) {
+        guard active else { return }
+        report()
+    }
+
+    // MARK: Music
+
+    /// Reads the user's playlists. With `launching`, opens Music if it isn't
+    /// running; otherwise a closed Music keeps the last list.
+    func loadPlaylists(launching: Bool) {
+        guard launching || isMusicRunning else { return }
+        let script = """
+        with timeout of 20 seconds
+            tell application "Music"
+                return {persistent ID of every user playlist, name of every user playlist}
+            end tell
+        end timeout
+        """
+        guard let result = run(script), result.numberOfItems == 2,
+              let identifiers = result.atIndex(1), let names = result.atIndex(2),
+              identifiers.numberOfItems == names.numberOfItems else { return }
+        var found: [Playlist] = []
+        if identifiers.numberOfItems > 0 {
+            for index in 1...identifiers.numberOfItems {
+                guard let identifier = identifiers.atIndex(index)?.stringValue, Self.isPersistentID(identifier),
+                      let name = names.atIndex(index)?.stringValue, !name.isEmpty else { continue }
+                found.append(Playlist(identifier: identifier, name: name))
+            }
+        }
+        playlists = found
+        // Follow a rename of the chosen playlist.
+        if let chosen = found.first(where: { $0.identifier == playlistIdentifier }) {
+            defaults.set(chosen.name, forKey: Keys.playlistName)
+        }
+    }
+
+    /// Music's persistent IDs are hex. Anything else never reaches a script.
+    private static func isPersistentID(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 32 && text.unicodeScalars.allSatisfy {
+            CharacterSet(charactersIn: "0123456789ABCDEFabcdef").contains($0)
+        }
+    }
+
+    private func play(playlist identifier: String) -> Bool {
+        let script = """
+        with timeout of 20 seconds
+            tell application "Music"
+                set shuffle enabled to \(order == .shuffle ? "true" : "false")
+                set song repeat to all
+                play (first user playlist whose persistent ID is "\(identifier)")
+            end tell
+        end timeout
+        """
+        return run(script) != nil
+    }
+
+    /// What Music is doing, or nil when it isn't running (asking would open it).
+    private func playerState() -> NowPlaying? {
+        guard isMusicRunning else { return nil }
+        let script = """
+        with timeout of 10 seconds
+            tell application "Music"
+                set theState to (player state as text)
+                try
+                    set theTrack to current track
+                    return {theState, name of theTrack, artist of theTrack, album of theTrack, duration of theTrack, player position}
+                on error
+                    return {theState, "", "", "", 0, 0}
+                end try
+            end tell
+        end timeout
+        """
+        guard let result = run(script), result.numberOfItems == 6 else { return nil }
+        func text(_ index: Int) -> String { MusicBridge.clean(result.atIndex(index)?.stringValue ?? "") }
+        func seconds(_ index: Int) -> Double {
+            let value = result.atIndex(index)?.doubleValue ?? 0
+            return value.isFinite ? min(max(0, value), MusicBridge.maxSeconds) : 0
+        }
+        let title = text(2), artist = text(3), album = text(4)
+        var state: NowPlaying.State
+        switch result.atIndex(1)?.stringValue ?? "" {
+        case "playing": state = .playing
+        case "paused": state = .paused
+        default: state = .stopped   // fast forwarding and rewinding included
+        }
+        if title.isEmpty { state = .stopped }
+        return NowPlaying(state: state, title: title, artist: artist, album: album,
+                          duration: seconds(5), position: seconds(6),
+                          artKey: title.isEmpty ? "" : MusicBridge.artKey(album: album, artist: artist, title: title))
+    }
+
+    /// Tells the saver what is playing, and sends the artwork it doesn't have.
+    private func report() {
+        let stopped = NowPlaying(state: .stopped, title: "", artist: "", album: "",
+                                 duration: 0, position: 0, artKey: "")
+        var track = playerState() ?? stopped
+        var artwork: MusicArtwork?
+        if track.state == .playing, track.artKey != sentArtKey {
+            artwork = currentArtwork(key: track.artKey)
+            // The saver shows a placeholder for a track with no (sendable) art.
+            if artwork == nil { track.artKey = "" }
+        }
+        guard let update = track.encoded() else { return }
+        let center = DistributedNotificationCenter.default()
+        center.postNotificationName(Notification.Name(MusicBridge.updateNotification),
+                                    object: update, userInfo: nil, deliverImmediately: true)
+        if let artwork, let encoded = artwork.encoded() {
+            center.postNotificationName(Notification.Name(MusicBridge.artworkNotification),
+                                        object: encoded, userInfo: nil, deliverImmediately: true)
+            sentArtKey = artwork.key
+        }
+    }
+
+    /// The current track's artwork as a small JPEG that fits the bridge.
+    private func currentArtwork(key: String) -> MusicArtwork? {
+        let script = """
+        with timeout of 10 seconds
+            tell application "Music"
+                try
+                    return raw data of artwork 1 of current track
+                on error
+                    return missing value
+                end try
+            end tell
+        end timeout
+        """
+        guard let data = run(script)?.data, !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        for side in Self.artworkSides {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: side,
+            ]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            let jpeg = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(destination, image,
+                                       [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            let artwork = MusicArtwork(key: key, jpeg: jpeg as Data)
+            if artwork.encoded() != nil { return artwork }
+        }
+        return nil
+    }
+
+    /// Asks macOS for permission to control Music by sending it one harmless
+    /// event (which opens Music). Once declined, macOS doesn't ask again.
+    func requestAccess() {
+        _ = run("with timeout of 20 seconds\ntell application \"Music\" to get player state\nend timeout")
+    }
+
+    /// Runs an AppleScript on the main thread, as NSAppleScript requires.
+    /// Scripts carry their own timeouts, so a busy Music can't hang the menu.
+    private func run(_ source: String) -> NSAppleEventDescriptor? {
+        dispatchPrecondition(condition: .onQueue(.main))
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if let error {
+            let number = error[NSAppleScript.errorNumber] as? Int ?? 0
+            if number == Self.notPermittedError {
+                access = .denied
+                defaults.set(false, forKey: Keys.granted)
+            }
+            Self.log.error("Music script failed: \(number, privacy: .public)")
+            return nil
+        }
+        if access != .granted {
+            access = .granted
+            defaults.set(true, forKey: Keys.granted)
+        }
+        return result
+    }
+}

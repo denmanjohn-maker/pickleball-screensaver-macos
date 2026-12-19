@@ -13,6 +13,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
 
     private static let photosPrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos")!
     private static let locationPrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!
+    private static let automationPrivacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
     private static let screenSaverSettingsURL = URL(string: "x-apple.systempreferences:com.apple.ScreenSaver-Settings.extension")!
     /// Catches iCloud downloads and edits Photos doesn't report as album changes.
     private static let periodicSync: TimeInterval = 6 * 60 * 60
@@ -20,6 +21,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     private let defaults = UserDefaults.standard
     private let exporter = AlbumExporter()
     private let location = LocationService()
+    private let music = MusicService()
     private var statusItem: NSStatusItem!
     private var statusText = "Starting…"
     private var syncing = false
@@ -52,6 +54,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         periodicTimer = Timer.scheduledTimer(timeInterval: Self.periodicSync, target: self,
                                              selector: #selector(periodicRefresh(_:)), userInfo: nil, repeats: true)
         location.start()
+        music.start()
 
         switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
         case .notDetermined:
@@ -183,6 +186,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         menu.addItem(showFolder)
 
         menu.addItem(.separator())
+        addMusicItems(to: menu)
+
+        menu.addItem(.separator())
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLoginItem(_:)), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -195,7 +201,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         menu.addItem(quit)
     }
 
-    /// The helper's two permissions, each with its state or the action that
+    /// The helper's three permissions, each with its state or the action that
     /// grants it. It exports to ~/Pictures, which needs no other grant.
     private func addPermissionItems(to menu: NSMenu) {
         menu.addItem(.sectionHeader(title: "Permissions"))
@@ -230,6 +236,103 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         let city = NSMenuItem(title: locationText, action: nil, keyEquivalent: "")
         city.isEnabled = false
         menu.addItem(city)
+
+        let musicItem: NSMenuItem
+        switch music.access {
+        case .granted:
+            musicItem = NSMenuItem(title: "Music", action: nil, keyEquivalent: "")
+            musicItem.state = .on
+        case .unknown, .denied:
+            musicItem = NSMenuItem(title: "Grant Music Access…", action: #selector(grantMusic(_:)), keyEquivalent: "")
+        }
+        musicItem.target = self
+        menu.addItem(musicItem)
+    }
+
+    // MARK: Music
+
+    /// The playlist the screensaver plays, and in which order.
+    private func addMusicItems(to menu: NSMenu) {
+        menu.addItem(.sectionHeader(title: "Music"))
+        let status = NSMenuItem(title: music.statusText, action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+
+        // Asking a closed Music for its playlists would open it, so only an
+        // open one is read here; Load Playlists opens it on request.
+        music.loadPlaylists(launching: false)
+        let playlistItem = NSMenuItem(title: "Choose Playlist", action: nil, keyEquivalent: "")
+        let playlists = NSMenu()
+        let none = NSMenuItem(title: "None", action: #selector(choosePlaylist(_:)), keyEquivalent: "")
+        none.target = self
+        none.state = music.playlistIdentifier == nil ? .on : .off
+        playlists.addItem(none)
+        playlists.addItem(.separator())
+        for (index, playlist) in music.playlists.enumerated() {
+            let item = NSMenuItem(title: playlist.name, action: #selector(choosePlaylist(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index + 1
+            item.state = playlist.identifier == music.playlistIdentifier ? .on : .off
+            playlists.addItem(item)
+        }
+        if music.playlists.isEmpty {
+            // The chosen playlist stays listed while Music is closed.
+            if let name = music.playlistName, music.playlistIdentifier != nil {
+                let chosen = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                chosen.state = .on
+                chosen.isEnabled = false
+                playlists.addItem(chosen)
+            }
+            let load = NSMenuItem(title: "Load Playlists from Music…", action: #selector(loadPlaylists(_:)), keyEquivalent: "")
+            load.target = self
+            playlists.addItem(load)
+        }
+        playlistItem.submenu = playlists
+        menu.addItem(playlistItem)
+
+        let orderItem = NSMenuItem(title: "Play Order", action: nil, keyEquivalent: "")
+        let orders = NSMenu()
+        for order in [MusicService.Order.inOrder, .shuffle] {
+            let item = NSMenuItem(title: order.title, action: #selector(chooseOrder(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = order.rawValue
+            item.state = order == music.order ? .on : .off
+            orders.addItem(item)
+        }
+        orderItem.submenu = orders
+        menu.addItem(orderItem)
+    }
+
+    @objc private func choosePlaylist(_ sender: NSMenuItem) {
+        let index = sender.tag - 1
+        music.choose(music.playlists.indices.contains(index) ? music.playlists[index] : nil)
+    }
+
+    @objc private func chooseOrder(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let order = MusicService.Order(rawValue: raw) else { return }
+        music.order = order
+    }
+
+    /// Opens Music to read its playlists (macOS asks to allow that the first
+    /// time), then shows the menu again with them listed.
+    @objc private func loadPlaylists(_ sender: Any?) {
+        music.loadPlaylists(launching: true)
+        if music.access == .denied {
+            NSWorkspace.shared.open(Self.automationPrivacyURL)
+        } else {
+            showMenu()
+        }
+    }
+
+    @objc private func grantMusic(_ sender: Any?) {
+        if music.access == .denied {
+            // Once denied, macOS won't ask again; the user turns it on in Settings.
+            NSWorkspace.shared.open(Self.automationPrivacyURL)
+            // Allowed there since? The next event to Music finds out.
+            if music.isMusicRunning { music.requestAccess() }
+        } else {
+            music.requestAccess()
+        }
     }
 
     /// What the screensaver's weather and tournament cards are told.
