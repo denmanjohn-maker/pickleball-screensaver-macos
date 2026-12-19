@@ -59,6 +59,8 @@ final class MusicService: NSObject {
     private var startedPlayback = false
     /// The artwork the saver already has.
     private var sentArtKey: String?
+    /// A track found to have no artwork to send, so it isn't asked for again.
+    private var artlessKey: String?
     private(set) var access: Access
     /// The user's playlists, as last read from Music (kept across launches).
     private(set) var playlists: [Playlist] = []
@@ -126,6 +128,7 @@ final class MusicService: NSObject {
         // Automation prompt must never come up under the screensaver.
         guard access == .granted else { return }
         sentArtKey = nil   // a view that just started listening has no artwork yet
+        artlessKey = nil
         if !active {
             active = true
             startedPlayback = false
@@ -147,6 +150,7 @@ final class MusicService: NSObject {
         guard active else { return }
         active = false
         sentArtKey = nil
+        artlessKey = nil
         guard startedPlayback else { return }
         startedPlayback = false
         if isMusicRunning {
@@ -267,26 +271,31 @@ final class MusicService: NSObject {
                           artKey: title.isEmpty ? "" : MusicBridge.artKey(album: album, artist: artist, title: title))
     }
 
-    /// Tells the saver what is playing, and sends the artwork it doesn't have.
+    /// Tells the saver what is playing, then sends the artwork it doesn't have.
+    /// The track goes first, so its position is fresh when it arrives: the
+    /// artwork can take Music a while.
     private func report() {
         let stopped = NowPlaying(state: .stopped, title: "", artist: "", album: "",
                                  duration: 0, position: 0, artKey: "")
-        var track = playerState() ?? stopped
-        var artwork: MusicArtwork?
-        if track.state == .playing, track.artKey != sentArtKey {
-            artwork = currentArtwork(key: track.artKey)
-            // The saver shows a placeholder for a track with no (sendable) art.
-            if artwork == nil { track.artKey = "" }
-        }
+        let track = playerState() ?? stopped
         guard let update = track.encoded() else { return }
         let center = DistributedNotificationCenter.default()
         center.postNotificationName(Notification.Name(MusicBridge.updateNotification),
                                     object: update, userInfo: nil, deliverImmediately: true)
-        if let artwork, let encoded = artwork.encoded() {
-            center.postNotificationName(Notification.Name(MusicBridge.artworkNotification),
-                                        object: encoded, userInfo: nil, deliverImmediately: true)
-            sentArtKey = artwork.key
+
+        let key = track.artKey
+        guard track.state == .playing, !key.isEmpty, key != sentArtKey, key != artlessKey else { return }
+        let artwork = currentArtwork(key: key)
+        // Music may have moved on while it was asked: this image then belongs
+        // to another track. Its own broadcast brings the next report.
+        guard playerState()?.artKey == key else { return }
+        guard let artwork, let encoded = artwork.encoded() else {
+            artlessKey = key   // the saver shows its placeholder
+            return
         }
+        center.postNotificationName(Notification.Name(MusicBridge.artworkNotification),
+                                    object: encoded, userInfo: nil, deliverImmediately: true)
+        sentArtKey = key
     }
 
     /// The current track's artwork as a small JPEG that fits the bridge.
