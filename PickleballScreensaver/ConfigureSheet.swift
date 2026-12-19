@@ -17,6 +17,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
     private var weatherSettings = WeatherSettings.load()
     private var tournamentSettings = TournamentSettings.load()
     private var drillSettings = DrillSettings.load()
+    private var musicSettings = MusicSettings.load()
     private var themeSettings = ThemeSettings.load()
     private var matchSettings = MatchSettings.load()
     private var motionSettings = MotionSettings.load()
@@ -67,6 +68,10 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         "Uses the weather city above — works best near a major US metro area.")
     private let drillCheck = NSButton(checkboxWithTitle: "Show drill of the day", target: nil, action: nil)
     private let drillLevelPopup = NSPopUpButton()
+    private let musicCheck = NSButton(checkboxWithTitle: "Play music and show Now Playing", target: nil, action: nil)
+    private let musicHintLabel = NSTextField(wrappingLabelWithString:
+        "Choose a playlist and play order from the \(PhotosBridge.helperAppName) menu bar icon. "
+        + "Music that is already playing is left alone.")
 
     private static let drillLevelChoices = ["all", "3.0", "3.5", "4.0", "5.0"]
     private static let drillLevelTitles = ["All levels", "3.0 Beginner", "3.5 Intermediate",
@@ -94,6 +99,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         weatherSettings = WeatherSettings.load()
         tournamentSettings = TournamentSettings.load()
         drillSettings = DrillSettings.load()
+        musicSettings = MusicSettings.load()
         themeSettings = ThemeSettings.load()
         matchSettings = MatchSettings.load()
         motionSettings = MotionSettings.load()
@@ -130,6 +136,7 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         tournamentsWindowPopup.selectItem(at: Self.tournamentWindowChoices.firstIndex(of: tournamentSettings.windowMonths) ?? 1)
         drillCheck.state = drillSettings.drillEnabled ? .on : .off
         drillLevelPopup.selectItem(at: Self.drillLevelChoices.firstIndex(of: drillSettings.drillLevel) ?? 0)
+        musicCheck.state = musicSettings.showNowPlaying ? .on : .off
         updateEnabledState()
         refreshPictureStatus()
         window.contentView?.layoutSubtreeIfNeeded()
@@ -226,6 +233,8 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         tournamentsCheck.action = #selector(tournamentsToggled(_:))
         tournamentsHintLabel.textColor = .secondaryLabelColor
         tournamentsHintLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        musicHintLabel.textColor = .secondaryLabelColor
+        musicHintLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
         lookupButton.target = self
         lookupButton.action = #selector(lookupCity(_:))
@@ -296,13 +305,15 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
             indent(tournamentsHintLabel),
             drillCheck,
             indent(hstack([NSTextField(labelWithString: "Drill level:"), drillLevelPopup])),
+            musicCheck,
+            indent(musicHintLabel),
         ])
         settingsStack.orientation = .vertical
         settingsStack.alignment = .leading
         settingsStack.spacing = 10
         settingsStack.translatesAutoresizingMaskIntoConstraints = false
         for label in [locationLabel, tournamentsHintLabel, profileHintLabel, photosStatusLabel,
-                      fullResolutionHintLabel] {
+                      fullResolutionHintLabel, musicHintLabel] {
             label.preferredMaxLayoutWidth = 380
         }
 
@@ -395,6 +406,9 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         useMyLocationButton.isEnabled = weatherOn
         // Location Services come through the helper, like Photos albums.
         useMyLocationButton.superview?.isHidden = !helperInstalled
+        // Music is played and reported by the helper too.
+        musicCheck.isHidden = !helperInstalled
+        musicHintLabel.superview?.isHidden = !helperInstalled
         fahrenheitRadio.isEnabled = weatherOn
         celsiusRadio.isEnabled = weatherOn
         drillLevelPopup.isEnabled = drillCheck.state == .on
@@ -580,6 +594,8 @@ final class ConfigureSheetController: NSObject, NSTextFieldDelegate {
         drillSettings.drillEnabled = drillCheck.state == .on
         drillSettings.drillLevel = Self.drillLevelChoices[max(0, drillLevelPopup.indexOfSelectedItem)]
         drillSettings.save()
+        musicSettings.showNowPlaying = musicCheck.state == .on
+        musicSettings.save()
         themeSettings.appearance = Self.appearances[max(0, appearancePopup.indexOfSelectedItem)]
         themeSettings.rotationEnabled = rotationCheck.state == .on
         themeSettings.rotationMinutes = Self.rotationIntervals[

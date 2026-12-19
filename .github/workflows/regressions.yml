@@ -110,3 +110,4 @@ jobs:
           test -f "$RUNNER_TEMP/expanded/PickleballScreensaver-component.pkg/Payload/Library/Screen Savers/PickleballScreensaver.saver/Contents/MacOS/PickleballScreensaver"
           codesign -d --entitlements - "build/Pickleball Screensaver Helper.app" 2>&1 | grep -F photos-library
           codesign -d --entitlements - "build/Pickleball Screensaver Helper.app" 2>&1 | grep -F personal-information.location
+          codesign -d --entitlements - "build/Pickleball Screensaver Helper.app" 2>&1 | grep -F automation.apple-events

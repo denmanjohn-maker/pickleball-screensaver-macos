@@ -146,11 +146,13 @@ check(f'helperAppName = "{helper_name}"' in bridge and f'"/Applications/{helper_
 check(f'name="{helper_name}"' in postinstall, "Helper postinstall must open the app the Makefile builds")
 check(helper_plist["CFBundleIdentifier"] == "com.pickleball.screensaver.photos-helper",
       "Helper bundle identifier must not change: Photos access and the album choice follow it")
-for key in ("NSPhotoLibraryUsageDescription", "NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription"):
+for key in ("NSPhotoLibraryUsageDescription", "NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription",
+            "NSAppleEventsUsageDescription"):
     check(helper_plist.get(key), f"Helper Info.plist needs {key}")
 entitlements = plistlib.load(open("PhotosHelper/PhotosHelper.entitlements", "rb"))
 for key in ("com.apple.security.personal-information.photos-library",
-            "com.apple.security.personal-information.location"):
+            "com.apple.security.personal-information.location",
+            "com.apple.security.automation.apple-events"):
     check(entitlements.get(key) is True, f"Helper entitlements need {key}")
 check(helper_plist["CFBundleShortVersionString"] == saver_plist["CFBundleShortVersionString"],
       "Helper and screensaver versions must match")

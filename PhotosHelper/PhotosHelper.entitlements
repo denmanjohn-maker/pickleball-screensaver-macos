@@ -8,5 +8,8 @@
 	<!-- Required for Core Location under the hardened runtime. -->
 	<key>com.apple.security.personal-information.location</key>
 	<true/>
+	<!-- Required to send Apple Events to Music under the hardened runtime. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 </dict>
 </plist>

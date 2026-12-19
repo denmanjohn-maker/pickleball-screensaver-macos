@@ -58,6 +58,8 @@ swiftc -sdk "$(xcrun --show-sdk-path)" -target "$(uname -m)-apple-macos14.0" \
 - `--widgets[=METRO]` — weather and tournament cards with fixed sample data (no
   network) for a tracked metro (default Dallas); the sample weather leaves the
   atmosphere unchanged
+- `--now-playing` — the Now Playing card with a fixed sample track and generated
+  artwork (no helper, no Music; the progress bar holds still)
 - `--picture=PATH` — image hidden under the Picture Reveal court (default: bundled
   `background.png`; previews never download photos)
 - `--force-drop` / `--force-drive` — every third shot is a drop / drive
@@ -252,7 +254,7 @@ High lobs use a flight-aware, eased zoom; Reduce motion uses fixed extra headroo
 `Atmosphere.swift` maps time-of-day and Open-Meteo WMO conditions to restrained
 background tint, haze, clouds, rain, or snow; gameplay and court colors do not change.
 
-**Widget rail** — the left rail shows weather, tournaments, and drill of the day. Each card is toggled from the Options sheet and drawn each frame from a cached snapshot. Weather and tournaments are off until there is a location: a city looked up in Options, or the helper's (below), whose first arrival turns both cards on (`WeatherSettings.apply(helperLocation:tournaments:)`; a looked-up city is never replaced, and cards the user turned off stay off). `rebuildWidgetProviders` replaces the providers when those settings change. The clock and stable Team A/Team B score sit below the court.
+**Widget rail** — the left rail shows weather, tournaments, Now Playing, and drill of the day. Now Playing (`drawNowPlaying`) sits above the drill only while the helper reports a playing track; its progress fill is its own small overlay image (`music-progress`), so the rail image redraws only when the track or artwork changes, and tournament pages drop from three rows to as many as fit above it (`fitTournaments`). Each card is toggled from the Options sheet and drawn each frame from a cached snapshot. Weather and tournaments are off until there is a location: a city looked up in Options, or the helper's (below), whose first arrival turns both cards on (`WeatherSettings.apply(helperLocation:tournaments:)`; a looked-up city is never replaced, and cards the user turned off stay off). `rebuildWidgetProviders` replaces the providers when those settings change. The clock and stable Team A/Team B score sit below the court.
 
 **Providers** — asynchronous providers are called from `animateOneFrame`. Network providers self-throttle using a `nextFetch: TimeInterval` sentinel so they never block the render loop:
 - `WeatherProvider` — fetches Open-Meteo every 30 min (2 min retry). No API key.
@@ -283,6 +285,30 @@ in its own defaults (`WeatherLocationSource` = `helper`), so the cards work whil
 the helper isn't running. `PickleballScreensaver/LocationBridge.swift` (metros,
 `HelperLocation`, notification names; Foundation only) is compiled into both targets.
 
+**Music** — the saver can't send Apple Events from its sandbox, so the helper
+controls Music.app. `MusicService` (helper, `NSAppleScript` on the main thread,
+each script with its own timeout) reads the user's playlists only from the
+menu's Load/Refresh action (it waits on Music and raises the Automation prompt,
+so never from `menuNeedsUpdate` or a screensaver start), and keeps that list,
+the chosen one and the play order (`repeat` | `shuffle`) in the helper's
+defaults. It sends Music nothing on a screensaver start until access is granted.
+The saver's `HelperMusicClient` posts `MusicBridge.startNotification` from
+`startAnimation` and `stopNotification` from `stopAnimation` (no userInfo; never
+for the System Settings thumbnail, and only with `MusicSettings.showNowPlaying`
+and the helper installed). On start the helper plays the playlist with shuffle
+set and repeat all only when Music is closed or known to be paused or stopped
+(`transport()`); playing or unreadable, it leaves Music alone; on
+stop (or macOS's own `com.apple.screensaver.didstop`, since the host doesn't
+always call `stopAnimation`) it pauses only what it started. In between it
+follows Music's `com.apple.Music.playerInfo` broadcasts and posts
+`updateNotification` (`NowPlaying.encoded()`) and, once per album,
+`artworkNotification` (`MusicArtwork`, a ≤200 px JPEG as base64) in the
+notification's `object`. Both decoders bound and validate everything, since any
+local process can post them. Never ask a closed Music for anything except to
+play: a `tell` opens it (`isMusicRunning`). `PickleballScreensaver/MusicBridge.swift`
+(Foundation only) is compiled into both targets. Controlling Music needs
+`NSAppleEventsUsageDescription` and the `automation.apple-events` entitlement.
+
 **Photos**
 
 The saver can't use PhotoKit: macOS runs it inside Apple's sandboxed
@@ -295,7 +321,7 @@ and `AlbumExporter` writes up to 500 of the album's newest images as metadata-fr
 2048 px JPEGs (hashed names) plus `manifest.json` to `~/Pictures/Pickleball Photos/`
 (`PhotosBridge.exportDirectory`).
 It re-syncs on `PHPhotoLibraryChangeObserver` changes and registers itself as a
-login item (`SMAppService`). Photos and Location are its only permissions. Helpers before 2.9
+login item (`SMAppService`). Photos, Location and controlling Music are its only permissions. Helpers before 2.9
 wrote into the screensaver host's container, but macOS never offers its "access data
 from other apps" prompt for that Apple app's container (only Full Disk Access unlocks
 it), so never write there or require Full Disk Access. `~/Pictures` needs no grant;
@@ -314,7 +340,7 @@ once a minute. The saver links no Photos framework.
 (`customize="always"`: the screensaver is required, the helper is selected by
 default). `installer/helper-scripts/postinstall` opens the helper for the console user.
 
-**Settings** — all user preferences are stored in `ScreenSaverDefaults` under module `com.pickleball.screensaver`. Settings structs include rotation choices, the named `MatchProfile`, picture source, weather, tournaments, drills, and motion. `ConfigureSheetController` in `ConfigureSheet.swift` is a programmatic `NSPanel` (no XIB).
+**Settings** — all user preferences are stored in `ScreenSaverDefaults` under module `com.pickleball.screensaver`. Settings structs include rotation choices, the named `MatchProfile`, picture source, weather, tournaments, drills, music, and motion. `ConfigureSheetController` in `ConfigureSheet.swift` is a programmatic `NSPanel` (no XIB).
 
 **Geocoding** — `GeocodingClient` in `WeatherProvider.swift` calls the Open-Meteo geocoding API to resolve city names to lat/lon; it is only used from the configure sheet's "Look Up" button.
 

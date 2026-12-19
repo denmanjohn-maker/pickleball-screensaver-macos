@@ -305,6 +305,111 @@ if !CommandLine.arguments.contains("--engine-only") {
     PhotosBridge.isHelperInstalled = savedHelperCheck
     checkPhotosBridge()
     checkLocationBridge()
+    checkMusicBridge()
+    // Music comes through the helper too: no checkbox without it.
+    for installed in [false, true] {
+        PhotosBridge.isHelperInstalled = { installed }
+        controller.refresh()
+        let musicChecks = allSubviews(of: content).compactMap { $0 as? NSButton }
+            .filter { $0.title == "Play music and show Now Playing" }
+        check(musicChecks.count == 1 && musicChecks[0].isHidden == !installed,
+              "Options music checkbox shown with helper installed=\(installed)")
+    }
+    PhotosBridge.isHelperInstalled = savedHelperCheck
+}
+
+func allSubviews(of view: NSView) -> [NSView] {
+    view.subviews.flatMap { [$0] + allSubviews(of: $0) }
+}
+
+/// The helper's Now Playing hand-off: the wire format, what a forged
+/// notification can't do, and how the saver pairs artwork with its track.
+func checkMusicBridge() {
+    let track = NowPlaying(state: .playing, title: "Third Shot Drop", artist: "The Kitchen Line",
+                           album: "Dink Responsibly", duration: 215, position: 12.5,
+                           artKey: MusicBridge.artKey(album: "Dink Responsibly", artist: "The Kitchen Line",
+                                                      title: "Third Shot Drop"))
+    check(track.encoded().flatMap(NowPlaying.decode) == track, "Now Playing round trip")
+    check(track.artKey.count == 16 && MusicBridge.isValidKey(track.artKey), "Artwork key must be 16 hex digits")
+    check(MusicBridge.artKey(album: "Dink Responsibly", artist: "The Kitchen Line", title: "Another") == track.artKey,
+          "Tracks of one album share its artwork key")
+    check(MusicBridge.artKey(album: "", artist: "A", title: "One") != MusicBridge.artKey(album: "", artist: "A", title: "Two"),
+          "Tracks without an album get their own artwork keys")
+    check(MusicBridge.clean("Dink|ing\n Days ") == "Dinking Days", "Separator and control characters are dropped")
+    check(MusicBridge.clean(String(repeating: "x", count: 500)).count == MusicBridge.maxFieldLength,
+          "Long titles are bounded")
+    check(NowPlaying.decode("1|stopped||||0.0|0.0|")?.state == .stopped, "A stopped player needs no title")
+    // Whatever Music reports must still encode once cleaned: a cut that lands
+    // on a space, and the longest fields in a script of multi-byte characters.
+    let cutAtSpace = MusicBridge.clean(String(repeating: "x", count: 119) + " tail")
+    check(cutAtSpace.count == 119 && MusicBridge.clean(cutAtSpace) == cutAtSpace, "A cut after a space is trimmed")
+    for filler in ["球", "👨‍👩‍👧‍👦"] {
+        let long = MusicBridge.clean(String(repeating: filler, count: 300))
+        check(!long.isEmpty && long.utf8.count <= MusicBridge.maxFieldBytes, "Fields are bounded in bytes")
+        let wide = NowPlaying(state: .playing, title: long, artist: long, album: long,
+                              duration: 215, position: 12.5, artKey: track.artKey)
+        check(wide.encoded().flatMap(NowPlaying.decode) == wide, "The longest cleaned fields must encode")
+    }
+    var bad = track
+    bad.title = "Third|Shot"
+    check(bad.encoded() == nil, "A title holding the separator must not encode")
+    for text in ["", "playing", "2|playing|T|A|B|215.0|12.5|", "1|playing||A|B|215.0|12.5|",
+                 "1|dancing|T|A|B|215.0|12.5|", "1|playing|T|A|B|nan|12.5|", "1|playing|T|A|B|-1|12.5|",
+                 "1|playing|T|A|B|215.0|1e9|", "1|playing|T|A|B|215.0|12.5|XYZ",
+                 "1|playing|T\n|A|B|215.0|12.5|", "1|playing|T|A|B|215.0|12.5||extra",
+                 "1|playing|" + String(repeating: "x", count: 121) + "|A|B|215.0|12.5|",
+                 "1|playing|T|A|B|215.0|12.5|" + String(repeating: "a", count: 33),
+                 "1|playing|T|A|" + String(repeating: "x", count: 3000) + "|215.0|12.5|"] {
+        check(NowPlaying.decode(text) == nil, "Malformed Now Playing accepted: \(text.prefix(40))")
+    }
+
+    let jpeg = sampleJPEG()
+    let artwork = MusicArtwork(key: track.artKey, jpeg: jpeg)
+    check(artwork.encoded().flatMap(MusicArtwork.decode) == artwork, "Artwork round trip")
+    check(MusicArtwork(key: "", jpeg: jpeg).encoded() == nil, "Artwork needs a key")
+    check(MusicArtwork(key: track.artKey, jpeg: Data(count: MusicBridge.maxArtworkBytes)).encoded() == nil,
+          "Oversized artwork must not encode")
+    for text in ["", "1|abc|", "1||AAAA", "1|XYZ|AAAA", "2|abc|AAAA", "1|abc|not base64!",
+                 "1|abc|" + String(repeating: "A", count: MusicBridge.maxArtworkBytes)] {
+        check(MusicArtwork.decode(text) == nil, "Malformed artwork accepted: \(text.prefix(40))")
+    }
+    check(HelperMusicClient.decodeImage(Data([1, 2, 3])) == nil, "Bytes that aren't an image must not decode")
+    guard let image = HelperMusicClient.decodeImage(jpeg) else {
+        check(false, "Sample artwork must decode")
+        return
+    }
+
+    let client = HelperMusicClient()
+    client.apply(track, at: 100)
+    check(client.snapshot?.art == nil && client.revision == 1, "A new track shows without artwork first")
+    client.apply(artKey: "0123456789abcdef", image: image)
+    check(client.snapshot?.art == nil && client.revision == 1, "Another album's artwork must not show")
+    client.apply(artKey: track.artKey, image: image)
+    check(client.snapshot?.art != nil && client.revision == 2, "The track's artwork shows when it arrives")
+    var later = track
+    later.position = 40
+    client.apply(later, at: 130)
+    check(client.revision == 2 && client.snapshot?.art != nil, "A new position alone must not redraw the card")
+    check(abs((client.snapshot?.position(at: 140) ?? 0) - 50) < 0.001, "Position follows the clock while playing")
+    check(client.snapshot?.position(at: 1_000) == 215, "Position stops at the track's end")
+    var next = track
+    next.title = "Kitchen Sink"
+    next.artKey = "0123456789abcdef"
+    client.apply(next, at: 150)
+    check(client.snapshot?.art == nil && client.revision == 3, "A new album drops the old artwork")
+    client.apply(track, at: 160)
+    check(client.snapshot?.art != nil, "Artwork that arrived early is used when its track does")
+    var paused = track
+    paused.state = .paused
+    client.apply(paused, at: 170)
+    check(client.snapshot?.position(at: 500) == paused.position, "A paused track holds its position")
+}
+
+func sampleJPEG() -> Data {
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8,
+                               samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    return rep.representation(using: .jpeg, properties: [:])!
 }
 
 func spinMainRunLoop(until done: () -> Bool, timeout: TimeInterval = 5) {

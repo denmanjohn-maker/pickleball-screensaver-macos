@@ -29,7 +29,7 @@
 
     <choice id="helper"
             title="Pickleball Screensaver Helper (menu bar app)"
-            description="Does two things the screen saver can't ask permission for itself. With Location access, it finds the nearest major city so the weather and nearby-tournament cards show up without any setup; only that city is passed to the screen saver. With Photos access, it lets Picture Reveal show an album from your Photos library, keeping resized copies (with location and other metadata removed) in Pictures › Pickleball Photos. Nothing is uploaded. Leave this unchecked to type a city in Options and use only online photos or a folder you choose."
+            description="Does three things the screen saver can't ask permission for itself. With Location access, it finds the nearest major city so the weather and nearby-tournament cards show up without any setup; only that city is passed to the screen saver. With Photos access, it lets Picture Reveal show an album from your Photos library, keeping resized copies (with location and other metadata removed) in Pictures › Pickleball Photos. Allowed to control Music, it plays a playlist you choose while the screen saver runs and shows the track and album art. Nothing is uploaded. Leave this unchecked to type a city in Options and use only online photos or a folder you choose."
             start_selected="true" start_enabled="true">
         <pkg-ref id="com.pickleball.screensaver.photos-helper.pkg"/>
     </choice>

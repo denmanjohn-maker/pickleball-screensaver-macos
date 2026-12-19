@@ -114,6 +114,31 @@ class PickleballScreensaverView: ScreenSaverView {
         atmosphereDirty = true
     }
 
+    /// Harness only: show the Now Playing card with a fixed sample track and
+    /// generated artwork. Nothing is asked of the helper, and the position holds still.
+    func setPreviewNowPlaying() {
+        let track = NowPlaying(state: .playing, title: "Third Shot Drop", artist: "The Kitchen Line",
+                               album: "Dink Responsibly", duration: 215, position: 74, artKey: "")
+        previewNowPlaying = HelperMusicClient.Snapshot(track: track, receivedAt: nil,
+                                                       art: Self.sampleArtwork())
+    }
+
+    /// A sunset gradient with a ball, standing in for album art in previews.
+    private static func sampleArtwork() -> CGImage? {
+        let side = 256
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gradient = CGGradient(colorsSpace: space, colors: [
+                  CGColor(srgbRed: 0.98, green: 0.36, blue: 0.48, alpha: 1),
+                  CGColor(srgbRed: 0.99, green: 0.72, blue: 0.26, alpha: 1),
+              ] as CFArray, locations: [0, 1]) else { return nil }
+        ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: side, y: side), options: [])
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0.95, blue: 0.45, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: 78, y: 78, width: 100, height: 100))
+        return ctx.makeImage()
+    }
+
     // Every drawing color comes from the active appearance's palette.
     private var theme: Theme = .classic
 
@@ -396,6 +421,17 @@ class PickleballScreensaverView: ScreenSaverView {
     private var widgetGeneration = 0
     private var helperLocationClient: HelperLocationClient?
 
+    // Now Playing (the helper plays Music and reports the track)
+    private var musicClient: HelperMusicClient?
+    private var previewNowPlaying: HelperMusicClient.Snapshot?
+    /// The track to show: only while something is playing.
+    private var nowPlaying: HelperMusicClient.Snapshot? {
+        guard let snapshot = previewNowPlaying ?? musicClient?.snapshot,
+              snapshot.track.state == .playing else { return nil }
+        return snapshot
+    }
+    private var musicRevision: Int { musicClient?.revision ?? 0 }
+
     // Drill of the day (deterministic per calendar day)
     private var drillEnabled = true
     private var drillLevel = "all"
@@ -563,6 +599,32 @@ class PickleballScreensaverView: ScreenSaverView {
         }
         helperLocationClient = client
         client.start()
+    }
+
+    /// In a window (never the preview harness or tests), tell the helper the
+    /// screensaver started: it plays the playlist chosen in its menu and
+    /// answers with the track for the Now Playing card.
+    private func startHelperMusic() {
+        guard !isPreview, window != nil, MusicSettings.load().showNowPlaying,
+              PhotosBridge.isHelperInstalled() else { return }
+        let client = musicClient ?? HelperMusicClient()
+        musicClient = client
+        client.start()
+    }
+
+    /// The helper pauses what it started.
+    private func stopHelperMusic() {
+        musicClient?.stop()
+    }
+
+    override func startAnimation() {
+        super.startAnimation()
+        startHelperMusic()
+    }
+
+    override func stopAnimation() {
+        stopHelperMusic()
+        super.stopAnimation()
     }
 
     private func rebuildPictureProvider() {
@@ -1245,7 +1307,7 @@ class PickleballScreensaverView: ScreenSaverView {
 
     /// Stacking order of the overlay layers (higher draws on top).
     private static let overlayOrder: [String: CGFloat] = [
-        "rail-shadow": 0.5, "rail": 1, "tournament-rows": 2, "score": 3, "banner": 4, "clock": 5, "scanlines": 6, "stats": 7,
+        "rail-shadow": 0.5, "rail": 1, "music-progress": 1.5, "tournament-rows": 2, "score": 3, "banner": 4, "clock": 5, "scanlines": 6, "stats": 7,
     ]
 
     private let railSlot = ImageSlot<String>()
@@ -1254,6 +1316,7 @@ class PickleballScreensaverView: ScreenSaverView {
     /// Collects the rects of the cards drawn while the rail image renders.
     private var collectedCards: [CGRect]?
     private let tournamentRowsSlot = ImageSlot<String>()
+    private let musicProgressSlot = ImageSlot<String>()
     private let scoreSlot = ImageSlot<String>()
     private let bannerSlot = ImageSlot<String>()
     private let clockSlot = ImageSlot<String>()
@@ -1276,9 +1339,10 @@ class PickleballScreensaverView: ScreenSaverView {
     /// the rail cards when a provider fetches or the tournament page turns.
     /// The rail's key, or nil when it shows no card.
     private func railKey(common: String, drill: Drill?) -> String? {
-        guard weatherProvider?.snapshot != nil || tournamentProvider != nil || drill != nil else { return nil }
+        let music = nowPlaying != nil
+        guard weatherProvider?.snapshot != nil || tournamentProvider != nil || drill != nil || music else { return nil }
         return common + "|g\(widgetGeneration)|w\(weatherProvider?.revision ?? -1)|t\(tournamentProvider?.revision ?? -1)"
-            + "|d\(drill?.name ?? "-")"
+            + "|d\(drill?.name ?? "-")" + (music ? "|m\(musicRevision)|n\(tournamentsPerPage)" : "")
     }
 
     /// The rail's cards, cropped, and their drop shadows.
@@ -1295,6 +1359,10 @@ class PickleballScreensaverView: ScreenSaverView {
                                      top: tournamentTop, part: .chrome)
             if let drill { self.drawDrill(ctx: ctx, rect: rect, rail: rail, bottom: rect.height * 0.05,
                                           drill: drill) }
+            if let playing = self.nowPlaying {
+                self.drawNowPlaying(ctx: ctx, rect: rect, rail: rail,
+                                    bottom: self.nowPlayingBottom(rect, rail, drill: drill), playing: playing)
+            }
         } }
         // The cards' soft shadows were 2-3 Mpx of full-resolution blur
         // at 4K; at a quarter of the scale they are a small image the
@@ -1404,10 +1472,10 @@ class PickleballScreensaverView: ScreenSaverView {
         let unit = overlayUnit(rect)
         let common = overlayCommonKey(rect, scale: scale)
         lastOverlayScale = scale
-        if let pending = pendingPreset { prerenderOverlays(for: pending, rect: rect, scale: scale) }
 
         // Widget-style left rail: weather / tournaments cards flowing down from
-        // the top margin, with drill-of-the-day pinned to the bottom margin.
+        // the top margin, with drill-of-the-day pinned to the bottom margin and
+        // Now Playing above it.
         let rail = railMetrics(rect)
         let railArea = CGRect(x: 0, y: 0, width: min(rect.width, rail.x + rail.width + rail.pad * 3),
                               height: rect.height)
@@ -1415,6 +1483,8 @@ class PickleballScreensaverView: ScreenSaverView {
         // The tournament card sits below the weather card, so its rows move
         // when weather arrives; both images use the same top.
         let tournamentTop = tournamentsTop(rect, rail)
+        fitTournaments(rect: rect, rail: rail, drill: drill, top: tournamentTop, common: common)
+        if let pending = pendingPreset { prerenderOverlays(for: pending, rect: rect, scale: scale) }
         if let key = railKey(common: common, drill: drill) {
             if let image = railSlot.image(for: key, make: {
                 let made = makeRail(rect: rect, scale: scale, drill: drill)
@@ -1431,8 +1501,9 @@ class PickleballScreensaverView: ScreenSaverView {
         // the card around it never redraws.
         if let provider = tournamentProvider, provider.unsupportedRegion == nil,
            let snap = provider.snapshot, !snap.entries.isEmpty {
-            let numPages = Int(ceil(Double(snap.entries.count) / Double(Self.tournamentsPerPage)))
+            let numPages = Int(ceil(Double(snap.entries.count) / Double(tournamentsPerPage)))
             let key = common + "|t\(provider.revision)|p\(tournamentPageIndex % numPages)|y\(tournamentTop)"
+                + "|n\(tournamentsPerPage)"
             if let image = tournamentRowsSlot.image(for: key, make: {
                 RenderProfiler.measure(.overlayRows) { RenderCache.render(railArea, scale: scale) { ctx in
                     _ = self.drawTournaments(ctx: ctx, rect: rect, rail: rail,
@@ -1441,6 +1512,29 @@ class PickleballScreensaverView: ScreenSaverView {
             }) {
                 items.append(OverlayItem(id: "tournament-rows", image: image,
                                          alpha: numPages <= 1 ? 1 : tournamentFadeAlpha()))
+            }
+        }
+
+        // The track's progress grows on its own small image, so the rail
+        // around it redraws only when the track changes.
+        if let playing = nowPlaying, playing.track.duration > 0 {
+            let bar = nowPlayingBar(rect, rail, bottom: nowPlayingBottom(rect, rail, drill: drill))
+            let played = playing.position(at: ProcessInfo.processInfo.systemUptime) / playing.track.duration
+            let pixels = Int((bar.width * scale * CGFloat(min(1, max(0, played)))).rounded())
+            if pixels > 0 {
+                let key = common + "|m\(musicRevision)|\(bar.minX),\(bar.minY)|\(pixels)"
+                if let image = musicProgressSlot.image(for: key, make: {
+                    RenderCache.render(bar.insetBy(dx: -1, dy: -1), scale: scale) { ctx in
+                        let filled = CGRect(x: bar.minX, y: bar.minY,
+                                            width: max(bar.height, CGFloat(pixels) / scale), height: bar.height)
+                        ctx.setFillColor(self.accentYellow.withAlphaComponent(0.90).cgColor)
+                        ctx.addPath(CGPath(roundedRect: filled, cornerWidth: bar.height / 2,
+                                           cornerHeight: bar.height / 2, transform: nil))
+                        ctx.fillPath()
+                    }
+                }) {
+                    items.append(OverlayItem(id: "music-progress", image: image, alpha: 1))
+                }
             }
         }
 
@@ -2896,7 +2990,42 @@ class PickleballScreensaverView: ScreenSaverView {
         return f
     }()
 
-    private static let tournamentsPerPage = 3
+    private static let maxTournamentsPerPage = 3
+    /// Rows on a tournament page: fewer than the usual three only while the
+    /// Now Playing card needs the room below (`fitTournaments`).
+    private var tournamentsPerPage = PickleballScreensaverView.maxTournamentsPerPage
+    private var tournamentFitKey = ""
+
+    /// Outer height of a tournament card showing `rows` entries a page.
+    private func tournamentCardHeight(_ rect: NSRect, _ rail: Rail, rows: Int, hasTrailer: Bool) -> CGFloat {
+        let rowSize = overlayUnit(rect) * 0.020
+        let maxRowH = tournamentMaxRowHeight(rowSize: rowSize, width: rail.width - rail.pad * 2)
+        var contentH = overlayUnit(rect) * 0.016 * 1.6 + maxRowH * CGFloat(rows)
+            + rail.pad * 0.5 * CGFloat(rows - 1)
+        if hasTrailer { contentH += rowSize * 1.6 * 0.7 }
+        return contentH + rail.pad * 2
+    }
+
+    /// Chooses how many tournaments a page shows. Without Now Playing that is
+    /// always three; with it, as many as fit above the card (at least one).
+    private func fitTournaments(rect: NSRect, rail: Rail, drill: Drill?, top: CGFloat, common: String) {
+        guard nowPlaying != nil, let provider = tournamentProvider, provider.unsupportedRegion == nil,
+              let snap = provider.snapshot, !snap.entries.isEmpty else {
+            tournamentsPerPage = Self.maxTournamentsPerPage
+            tournamentFitKey = ""
+            return
+        }
+        let key = common + "|t\(provider.revision)|d\(drill?.name ?? "-")|y\(top)"
+        guard key != tournamentFitKey else { return }
+        tournamentFitKey = key
+        let limit = nowPlayingBottom(rect, rail, drill: drill) + nowPlayingCardHeight(rect, rail) + rail.gap
+        let hasTrailer = snap.totalCount > snap.entries.count
+        var rows = Self.maxTournamentsPerPage
+        while rows > 1, top - tournamentCardHeight(rect, rail, rows: rows, hasTrailer: hasTrailer) < limit {
+            rows -= 1
+        }
+        tournamentsPerPage = rows
+    }
 
     /// The card is drawn in two parts: the chrome (panel, header, fixed
     /// messages) and the current page's rows, which fade between pages.
@@ -2939,7 +3068,7 @@ class PickleballScreensaverView: ScreenSaverView {
         let windowLabel = snap.windowMonths == 1 ? "1 MONTH" : "3 MONTHS"
         let fetched = snap.entries
         let rowGap = rail.pad * 0.5
-        let perPage = Self.tournamentsPerPage
+        let perPage = tournamentsPerPage
 
         if fetched.isEmpty {
             guard part == .chrome else { return top }
@@ -3066,8 +3195,13 @@ class PickleballScreensaverView: ScreenSaverView {
         return drill
     }
 
-    private func drawDrill(ctx: CGContext, rect: NSRect, rail: Rail, bottom: CGFloat, drill: Drill) {
+    private struct DrillLayout {
+        var kSize, kickerH, maxW, titleH, metaH, bodyH, contentH: CGFloat
+        var title, meta, body: NSAttributedString
+    }
 
+    /// The drill card's text and sizes, so its height is known without drawing it.
+    private func drillLayout(_ rect: NSRect, _ rail: Rail, _ drill: Drill) -> DrillLayout {
         let kSize = overlayUnit(rect) * 0.016
         let kickerH = kSize * 1.6
         let titleSize = overlayUnit(rect) * 0.022
@@ -3096,6 +3230,15 @@ class PickleballScreensaverView: ScreenSaverView {
         let bodyH = min(naturalH, lineH * 5)
 
         let contentH = kickerH + kSize * 0.5 + titleH + metaH + kSize * 0.5 + bodyH
+        return DrillLayout(kSize: kSize, kickerH: kickerH, maxW: maxW, titleH: titleH, metaH: metaH,
+                           bodyH: bodyH, contentH: contentH, title: titleAS, meta: metaAS, body: bodyAS)
+    }
+
+    private func drawDrill(ctx: CGContext, rect: NSRect, rail: Rail, bottom: CGFloat, drill: Drill) {
+        let layout = drillLayout(rect, rail, drill)
+        let kSize = layout.kSize, kickerH = layout.kickerH, maxW = layout.maxW
+        let titleH = layout.titleH, metaH = layout.metaH, bodyH = layout.bodyH, contentH = layout.contentH
+        let titleAS = layout.title, metaAS = layout.meta, bodyAS = layout.body
         let content = drawCard(ctx, rail, top: bottom + contentH + rail.pad * 2,
                                height: contentH + rail.pad * 2)
 
@@ -3115,6 +3258,109 @@ class PickleballScreensaverView: ScreenSaverView {
         y -= kSize * 0.5 + bodyH
         bodyAS.draw(with: CGRect(x: content.minX, y: y, width: maxW, height: bodyH),
                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    // MARK: - Now Playing card (above the drill card)
+
+    /// Side of the album art, which sets the card's height.
+    private func nowPlayingArtSide(_ rect: NSRect) -> CGFloat { overlayUnit(rect) * 0.086 }
+
+    private func nowPlayingCardHeight(_ rect: NSRect, _ rail: Rail) -> CGFloat {
+        nowPlayingArtSide(rect) + rail.pad * 2
+    }
+
+    /// The drill card's measured height: asked every frame for the progress bar.
+    private var drillHeightCache: (key: String, height: CGFloat)?
+
+    /// Bottom of the Now Playing card: above the drill card when it draws.
+    private func nowPlayingBottom(_ rect: NSRect, _ rail: Rail, drill: Drill?) -> CGFloat {
+        let bottom = rect.height * 0.05
+        guard let drill else { return bottom }
+        let key = "\(rect.width)x\(rect.height)|\(drill.name)"
+        if let cached = drillHeightCache, cached.key == key { return bottom + cached.height + rail.gap }
+        let height = drillLayout(rect, rail, drill).contentH + rail.pad * 2
+        drillHeightCache = (key, height)
+        return bottom + height + rail.gap
+    }
+
+    /// Where the card's text starts, right of the art.
+    private func nowPlayingTextX(_ rect: NSRect, _ rail: Rail) -> CGFloat {
+        rail.x + rail.pad + nowPlayingArtSide(rect) + rail.pad * 0.9
+    }
+
+    /// The progress bar's track, along the bottom of the text column.
+    private func nowPlayingBar(_ rect: NSRect, _ rail: Rail, bottom: CGFloat) -> CGRect {
+        let x = nowPlayingTextX(rect, rail)
+        let height = max(2, overlayUnit(rect) * 0.004)
+        return CGRect(x: x, y: bottom + rail.pad, width: max(1, rail.x + rail.width - rail.pad - x), height: height)
+    }
+
+    private func drawNowPlaying(ctx: CGContext, rect: NSRect, rail: Rail, bottom: CGFloat,
+                                playing: HelperMusicClient.Snapshot) {
+        let unit = overlayUnit(rect)
+        let side = nowPlayingArtSide(rect)
+        let content = drawCard(ctx, rail, top: bottom + side + rail.pad * 2, height: side + rail.pad * 2)
+
+        // Album art, cropped square with soft corners
+        let artRect = CGRect(x: content.minX, y: content.minY, width: side, height: side)
+        let artPath = CGPath(roundedRect: artRect, cornerWidth: side * 0.12, cornerHeight: side * 0.12,
+                             transform: nil)
+        ctx.saveGState()
+        ctx.addPath(artPath)
+        ctx.clip()
+        if let art = playing.art, art.width > 0, art.height > 0 {
+            let fill = max(side / CGFloat(art.width), side / CGFloat(art.height))
+            let size = CGSize(width: CGFloat(art.width) * fill, height: CGFloat(art.height) * fill)
+            ctx.interpolationQuality = .high
+            ctx.draw(art, in: CGRect(x: artRect.midX - size.width / 2, y: artRect.midY - size.height / 2,
+                                     width: size.width, height: size.height))
+        } else {
+            ctx.setFillColor(theme.glassFill)
+            ctx.fill(artRect)
+            let noteSize = side * 0.42
+            drawSymbol("music.note", at: CGPoint(x: artRect.midX - noteSize * 0.36, y: artRect.midY - noteSize * 0.5),
+                       size: noteSize, alpha: 0.40)
+        }
+        ctx.restoreGState()
+        ctx.setStrokeColor(theme.glassStroke)
+        ctx.setLineWidth(1)
+        ctx.addPath(artPath)
+        ctx.strokePath()
+
+        // Kicker, title and artist — album, each on one line
+        let x = nowPlayingTextX(rect, rail)
+        let maxW = max(1, content.maxX - x)
+        let kSize = unit * 0.016
+        let kickerH = kSize * 1.6
+        var y = content.maxY - kickerH
+        let glyph = drawSymbol("music.note", at: CGPoint(x: x, y: y + kSize * 0.05),
+                               size: kSize * 1.15, alpha: 0.85, color: accentYellow)
+        NSAttributedString(string: "NOW PLAYING", attributes: kickerAttrs(kSize))
+            .draw(at: NSPoint(x: glyph.maxX + kSize * 0.6, y: y))
+
+        let oneLine = NSMutableParagraphStyle()
+        oneLine.lineBreakMode = .byTruncatingTail
+        func line(_ text: String, _ attrs: [NSAttributedString.Key: Any]) {
+            var attrs = attrs
+            attrs[.paragraphStyle] = oneLine
+            let string = NSAttributedString(string: text, attributes: attrs)
+            let height = ceil(string.size().height)
+            y -= height
+            string.draw(with: CGRect(x: x, y: y, width: maxW, height: height), options: .usesLineFragmentOrigin)
+        }
+        let track = playing.track
+        line(track.title, textAttrs(unit * 0.021, .semibold, alpha: 0.95))
+        let credit = [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " — ")
+        if !credit.isEmpty { line(credit, textAttrs(unit * 0.017, .regular, alpha: 0.60)) }
+
+        // The progress bar's empty track; its fill is the "music-progress" overlay.
+        if track.duration > 0 {
+            let bar = nowPlayingBar(rect, rail, bottom: bottom)
+            ctx.setFillColor(theme.textPrimary.withAlphaComponent(0.16).cgColor)
+            ctx.addPath(CGPath(roundedRect: bar, cornerWidth: bar.height / 2, cornerHeight: bar.height / 2,
+                               transform: nil))
+            ctx.fillPath()
+        }
     }
 
     // MARK: - Scoreboard (stable team identities, independent of camera yaw)
@@ -3294,6 +3540,7 @@ class PickleballScreensaverView: ScreenSaverView {
         super.viewDidMoveToWindow()
         if window != nil && !layerMode { setUpLayers() }
         if window != nil { startHelperLocation() }
+        if window != nil, isAnimating { startHelperMusic() }
         if layerMode { layoutLayers() }
     }
 
@@ -3507,6 +3754,12 @@ class PickleballScreensaverView: ScreenSaverView {
         self.pictureSettings = newPictureSettings
         self.rebuildPictureProvider()
         self.rebuildWidgetProviders()
+        if MusicSettings.load().showNowPlaying {
+            if self.isAnimating { self.startHelperMusic() }
+        } else if self.musicClient != nil {
+            self.stopHelperMusic()
+            self.musicClient = nil
+        }
         self.renderSettings = RenderSettings.load()
         self.governor.pinnedFull = self.renderSettings.fullResolution
         if self.layerMode { self.applyRenderScale() }
