@@ -20,10 +20,12 @@ enum MusicBridge {
     static let version = "1"
     static let separator: Character = "|"
     static let maxFieldLength = 120
+    /// A field's UTF-8 size too, so three full ones always fit an update.
+    static let maxFieldBytes = 480
     static let maxKeyLength = 32
     /// Longest track the bridge describes, in seconds.
     static let maxSeconds = 24.0 * 60 * 60
-    static let maxUpdateBytes = 1024
+    static let maxUpdateBytes = 2048
     static let maxArtworkBytes = 64 * 1024
 
     /// Drops the separator and control characters and bounds the length.
@@ -33,7 +35,10 @@ enum MusicBridge {
         where scalar != "|" && !CharacterSet.controlCharacters.contains(scalar) {
             scalars.append(scalar)
         }
-        return String(String(scalars).trimmingCharacters(in: .whitespaces).prefix(maxFieldLength))
+        var text = String(String(scalars).trimmingCharacters(in: .whitespaces).prefix(maxFieldLength))
+        while text.utf8.count > maxFieldBytes { text.removeLast() }
+        // The cut may have landed after a space; cleaning twice must change nothing.
+        return text.trimmingCharacters(in: .whitespaces)
     }
 
     /// Names one album's art: lowercase hex, or empty for no art.

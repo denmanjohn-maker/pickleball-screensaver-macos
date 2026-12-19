@@ -339,6 +339,17 @@ func checkMusicBridge() {
     check(MusicBridge.clean(String(repeating: "x", count: 500)).count == MusicBridge.maxFieldLength,
           "Long titles are bounded")
     check(NowPlaying.decode("1|stopped||||0.0|0.0|")?.state == .stopped, "A stopped player needs no title")
+    // Whatever Music reports must still encode once cleaned: a cut that lands
+    // on a space, and the longest fields in a script of multi-byte characters.
+    let cutAtSpace = MusicBridge.clean(String(repeating: "x", count: 119) + " tail")
+    check(cutAtSpace.count == 119 && MusicBridge.clean(cutAtSpace) == cutAtSpace, "A cut after a space is trimmed")
+    for filler in ["球", "👨‍👩‍👧‍👦"] {
+        let long = MusicBridge.clean(String(repeating: filler, count: 300))
+        check(!long.isEmpty && long.utf8.count <= MusicBridge.maxFieldBytes, "Fields are bounded in bytes")
+        let wide = NowPlaying(state: .playing, title: long, artist: long, album: long,
+                              duration: 215, position: 12.5, artKey: track.artKey)
+        check(wide.encoded().flatMap(NowPlaying.decode) == wide, "The longest cleaned fields must encode")
+    }
     var bad = track
     bad.title = "Third|Shot"
     check(bad.encoded() == nil, "A title holding the separator must not encode")
@@ -348,7 +359,7 @@ func checkMusicBridge() {
                  "1|playing|T\n|A|B|215.0|12.5|", "1|playing|T|A|B|215.0|12.5||extra",
                  "1|playing|" + String(repeating: "x", count: 121) + "|A|B|215.0|12.5|",
                  "1|playing|T|A|B|215.0|12.5|" + String(repeating: "a", count: 33),
-                 "1|playing|T|A|" + String(repeating: "x", count: 2000) + "|215.0|12.5|"] {
+                 "1|playing|T|A|" + String(repeating: "x", count: 3000) + "|215.0|12.5|"] {
         check(NowPlaying.decode(text) == nil, "Malformed Now Playing accepted: \(text.prefix(40))")
     }
 

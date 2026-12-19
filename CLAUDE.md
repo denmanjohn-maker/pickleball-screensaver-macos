@@ -287,13 +287,17 @@ the helper isn't running. `PickleballScreensaver/LocationBridge.swift` (metros,
 
 **Music** — the saver can't send Apple Events from its sandbox, so the helper
 controls Music.app. `MusicService` (helper, `NSAppleScript` on the main thread,
-each script with its own timeout) lists the user's playlists, and keeps the
-chosen one and the play order (`repeat` | `shuffle`) in the helper's defaults.
+each script with its own timeout) reads the user's playlists only from the
+menu's Load/Refresh action (it waits on Music and raises the Automation prompt,
+so never from `menuNeedsUpdate` or a screensaver start), and keeps that list,
+the chosen one and the play order (`repeat` | `shuffle`) in the helper's
+defaults. It sends Music nothing on a screensaver start until access is granted.
 The saver's `HelperMusicClient` posts `MusicBridge.startNotification` from
 `startAnimation` and `stopNotification` from `stopAnimation` (no userInfo; never
 for the System Settings thumbnail, and only with `MusicSettings.showNowPlaying`
 and the helper installed). On start the helper plays the playlist with shuffle
-set and repeat all, unless Music is already playing, which it leaves alone; on
+set and repeat all only when Music is closed or known to be paused or stopped
+(`transport()`); playing or unreadable, it leaves Music alone; on
 stop (or macOS's own `com.apple.screensaver.didstop`, since the host doesn't
 always call `stopAnimation`) it pauses only what it started. In between it
 follows Music's `com.apple.Music.playerInfo` broadcasts and posts

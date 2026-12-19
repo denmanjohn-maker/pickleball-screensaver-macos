@@ -33,6 +33,12 @@ final class MusicService: NSObject {
         static let playlistName = "MusicPlaylistName"
         static let order = "MusicOrder"
         static let granted = "MusicAccessGranted"
+        static let playlists = "MusicPlaylists"
+    }
+
+    /// What Music's transport is doing, read apart from the track.
+    private enum Transport {
+        case notRunning, playing, idle, unknown
     }
 
     private static let musicBundleIdentifier = "com.apple.Music"
@@ -54,11 +60,16 @@ final class MusicService: NSObject {
     /// The artwork the saver already has.
     private var sentArtKey: String?
     private(set) var access: Access
-    /// The user's playlists, as last read from Music.
+    /// The user's playlists, as last read from Music (kept across launches).
     private(set) var playlists: [Playlist] = []
 
     override init() {
         access = UserDefaults.standard.bool(forKey: Keys.granted) ? .granted : .unknown
+        let saved = UserDefaults.standard.array(forKey: Keys.playlists) as? [[String]] ?? []
+        playlists = saved.compactMap { pair -> Playlist? in
+            guard pair.count == 2, Self.isPersistentID(pair[0]), !pair[1].isEmpty else { return nil }
+            return Playlist(identifier: pair[0], name: pair[1])
+        }
         super.init()
     }
 
@@ -111,14 +122,22 @@ final class MusicService: NSObject {
 
     /// Each display's view posts this, so a second one only gets the report again.
     @objc private func screenSaverStarted(_ note: Notification) {
+        // Until the user has allowed Music from the menu, send it nothing: the
+        // Automation prompt must never come up under the screensaver.
+        guard access == .granted else { return }
         sentArtKey = nil   // a view that just started listening has no artwork yet
         if !active {
             active = true
             startedPlayback = false
-            // Already listening to something: leave it be.
-            let alreadyPlaying = playerState()?.state == .playing
-            if !alreadyPlaying, let identifier = playlistIdentifier, Self.isPersistentID(identifier) {
-                startedPlayback = play(playlist: identifier)
+            // Play only when Music is known to be silent. Anything already
+            // playing, or a state that couldn't be read, is left alone.
+            switch transport() {
+            case .notRunning, .idle:
+                if let identifier = playlistIdentifier, Self.isPersistentID(identifier) {
+                    startedPlayback = play(playlist: identifier)
+                }
+            case .playing, .unknown:
+                break
             }
         }
         report()
@@ -130,7 +149,9 @@ final class MusicService: NSObject {
         sentArtKey = nil
         guard startedPlayback else { return }
         startedPlayback = false
-        if isMusicRunning { _ = run("tell application \"Music\" to pause") }
+        if isMusicRunning {
+            _ = run("with timeout of 10 seconds\ntell application \"Music\" to pause\nend timeout")
+        }
     }
 
     @objc private func playerChanged(_ note: Notification) {
@@ -140,10 +161,10 @@ final class MusicService: NSObject {
 
     // MARK: Music
 
-    /// Reads the user's playlists. With `launching`, opens Music if it isn't
-    /// running; otherwise a closed Music keeps the last list.
-    func loadPlaylists(launching: Bool) {
-        guard launching || isMusicRunning else { return }
+    /// Reads the user's playlists, opening Music if it isn't running. Only
+    /// ever called from the menu's own action: it waits on Music, and the
+    /// first time macOS asks whether the helper may control it.
+    func loadPlaylists() {
         let script = """
         with timeout of 20 seconds
             tell application "Music"
@@ -163,6 +184,7 @@ final class MusicService: NSObject {
             }
         }
         playlists = found
+        defaults.set(found.map { [$0.identifier, $0.name] }, forKey: Keys.playlists)
         // Follow a rename of the chosen playlist.
         if let chosen = found.first(where: { $0.identifier == playlistIdentifier }) {
             defaults.set(chosen.name, forKey: Keys.playlistName)
@@ -189,13 +211,34 @@ final class MusicService: NSObject {
         return run(script) != nil
     }
 
+    /// Whether Music is playing, without touching the track (a stream may have none to read).
+    private func transport() -> Transport {
+        guard isMusicRunning else { return .notRunning }
+        let script = """
+        with timeout of 10 seconds
+            tell application "Music"
+                if player state is playing then return "playing"
+                if player state is paused or player state is stopped then return "idle"
+                return "other"
+            end tell
+        end timeout
+        """
+        switch run(script)?.stringValue {
+        case "playing": return .playing
+        case "idle": return .idle
+        default: return .unknown   // fast forwarding, rewinding, or the script failed
+        }
+    }
+
     /// What Music is doing, or nil when it isn't running (asking would open it).
     private func playerState() -> NowPlaying? {
         guard isMusicRunning else { return nil }
         let script = """
         with timeout of 10 seconds
             tell application "Music"
-                set theState to (player state as text)
+                set theState to "stopped"
+                if player state is playing then set theState to "playing"
+                if player state is paused then set theState to "paused"
                 try
                     set theTrack to current track
                     return {theState, name of theTrack, artist of theTrack, album of theTrack, duration of theTrack, player position}

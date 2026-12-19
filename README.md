@@ -142,9 +142,10 @@ choose it once: in the screen saver's **Options…**, set **Picture Reveal** to
 the Photos album source and click **Choose Pickleball Photos Folder…**.
 
 **Music.** Under **Music** in the helper's menu, choose one of your Music
-playlists (**Load Playlists from Music…** opens Music the first time) and a
-play order: **Repeat** or **Shuffle and Repeat**. macOS asks once whether the
-helper may control Music. When the screen saver starts, the helper plays the
+playlists (**Load Playlists from Music…** opens Music the first time, and
+**Refresh Playlists from Music…** rereads them later) and a play order:
+**Repeat** or **Shuffle and Repeat**. macOS asks once whether the helper may
+control Music; until you allow it there, the screen saver starts no music. When the screen saver starts, the helper plays the
 playlist and a **Now Playing** card above the drill shows the track, artist,
 album, album art and progress; when the screen saver ends, the helper pauses
 what it started. Music you were already listening to is left alone: the card

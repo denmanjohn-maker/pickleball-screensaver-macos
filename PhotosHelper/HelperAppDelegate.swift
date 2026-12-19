@@ -258,9 +258,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
         status.isEnabled = false
         menu.addItem(status)
 
-        // Asking a closed Music for its playlists would open it, so only an
-        // open one is read here; Load Playlists opens it on request.
-        music.loadPlaylists(launching: false)
+        // The list is the one last read from Music. Reading it waits on Music
+        // and can raise the Automation prompt, so only the action below does.
         let playlistItem = NSMenuItem(title: "Choose Playlist", action: nil, keyEquivalent: "")
         let playlists = NSMenu()
         let none = NSMenuItem(title: "None", action: #selector(choosePlaylist(_:)), keyEquivalent: "")
@@ -275,18 +274,19 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
             item.state = playlist.identifier == music.playlistIdentifier ? .on : .off
             playlists.addItem(item)
         }
-        if music.playlists.isEmpty {
-            // The chosen playlist stays listed while Music is closed.
-            if let name = music.playlistName, music.playlistIdentifier != nil {
-                let chosen = NSMenuItem(title: name, action: nil, keyEquivalent: "")
-                chosen.state = .on
-                chosen.isEnabled = false
-                playlists.addItem(chosen)
-            }
-            let load = NSMenuItem(title: "Load Playlists from Music…", action: #selector(loadPlaylists(_:)), keyEquivalent: "")
-            load.target = self
-            playlists.addItem(load)
+        // A chosen playlist that is no longer listed (deleted, or never reloaded) still shows.
+        if let name = music.playlistName, let chosenID = music.playlistIdentifier,
+           !music.playlists.contains(where: { $0.identifier == chosenID }) {
+            let chosen = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            chosen.state = .on
+            chosen.isEnabled = false
+            playlists.addItem(chosen)
         }
+        if !music.playlists.isEmpty { playlists.addItem(.separator()) }
+        let load = NSMenuItem(title: music.playlists.isEmpty ? "Load Playlists from Music…" : "Refresh Playlists from Music…",
+                              action: #selector(loadPlaylists(_:)), keyEquivalent: "")
+        load.target = self
+        playlists.addItem(load)
         playlistItem.submenu = playlists
         menu.addItem(playlistItem)
 
@@ -316,7 +316,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, 
     /// Opens Music to read its playlists (macOS asks to allow that the first
     /// time), then shows the menu again with them listed.
     @objc private func loadPlaylists(_ sender: Any?) {
-        music.loadPlaylists(launching: true)
+        music.loadPlaylists()
         if music.access == .denied {
             NSWorkspace.shared.open(Self.automationPrivacyURL)
         } else {
