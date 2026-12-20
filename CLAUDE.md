@@ -121,6 +121,8 @@ Defaults are seed 42, frame 210 (about 7 seconds), and painting frame 3000
 `--frame N`, `--painting-frame N`, or `--singles` / `--doubles`. Shots include the
 weather and tournament cards (`--widgets`, Dallas sample data); pass
 `--widgets METRO` for another tracked metro or `--no-widgets` to leave them out.
+They also show the Now Playing card with its sample track (`--now-playing`);
+`--no-now-playing` leaves it out.
 macOS only (needs `swiftc` and `sips`).
 
 ## Architecture
