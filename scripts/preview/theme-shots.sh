@@ -9,10 +9,11 @@
 #
 # Shots show the weather and tournament cards with fixed sample data (no
 # network); --widgets METRO picks the tracked metro (default Dallas) and
-# --no-widgets leaves the rail with just the drill of the day.
+# --no-widgets leaves the rail with just the drill of the day. The Now Playing
+# card shows a fixed sample track; --no-now-playing leaves it out.
 #
 #   ./scripts/preview/theme-shots.sh [--seed N] [--frame N] [--painting-frame N] [--singles]
-#                                    [--widgets METRO | --no-widgets]
+#                                    [--widgets METRO | --no-widgets] [--no-now-playing]
 #
 # Run from the repo root. Writes eleven 1280x720 JPEGs in docs/.
 set -euo pipefail
@@ -24,6 +25,7 @@ FORMAT=--doubles
 CLOCK=90           # keeps the turntable spin off a short run
 QUALITY=82
 WIDGETS=--widgets=Dallas
+NOW_PLAYING=--now-playing
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -34,6 +36,7 @@ while [ $# -gt 0 ]; do
     --doubles) FORMAT=--doubles; shift ;;
     --widgets) WIDGETS="--widgets=$2"; shift 2 ;;
     --no-widgets) WIDGETS=; shift ;;
+    --no-now-playing) NOW_PLAYING=; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -57,7 +60,8 @@ shoot() {   # shoot <appearance> <out-jpg> <sampled-frame>
   local seconds_run=$((frame / 30 + 1))
   echo "rendering $appearance (seed=$SEED $FORMAT frame=$frame)..."
   "$work/pbpreview" "$dir" "$seconds_run" "$CLOCK" "--seed=$SEED" "$FORMAT" "--appearance=$appearance" \
-    --motion=still "--frame=$frame" ${WIDGETS:+"$WIDGETS"} >/dev/null
+    --motion=still "--frame=$frame" ${WIDGETS:+"$WIDGETS"} \
+    ${NOW_PLAYING:+"$NOW_PLAYING"} >/dev/null
   local src
   src=$(printf '%s/frame_%05d.png' "$dir" "$frame")
   [ -f "$src" ] || { echo "frame $frame not rendered" >&2; exit 1; }
