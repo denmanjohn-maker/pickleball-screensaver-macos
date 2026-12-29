@@ -55,47 +55,69 @@ defaults.removePersistentDomain(forName: suite)
 check(AppearancePreset.allCases.map(\.title) ==
       ["Classic", "Black Light", "Living Court", "Ink-and-paper", "Rally Painting",
        "Sun-Faded Rec League", "Saturday Broadcast", "Picture Reveal",
-       "Love Match", "Haunted Court", "Candy Cane Classic", "Star-Spangled Smash", "Holiday Auto"],
+       "Love Match", "Haunted Court", "Candy Cane Classic", "Star-Spangled Smash",
+       "Midnight Rally", "Lucky Bounce", "Harvest Rally", "Holiday Auto"],
       "Preset catalog differs")
 check(ThemeSettings(theme: "fourth-of-july").appearance == .fourthOfJuly, "4th of July saved identifier changed")
+for (id, preset) in [("new-year", AppearancePreset.newYear), ("st-patricks", .stPatricks), ("thanksgiving", .thanksgiving)] {
+    check(ThemeSettings(theme: id).appearance == preset, "\(id) saved identifier changed")
+}
 check(ThemeSettings(theme: "holiday-auto").appearance == .holidayAuto, "Holiday Auto saved identifier changed")
 
-// Holiday Auto wears each holiday for its whole month, Classic otherwise
+// Holiday Auto wears each holiday for its whole month (New Year's: Dec 26 - Jan 7), Classic otherwise
 var utc = Calendar(identifier: .gregorian)
 utc.timeZone = TimeZone(secondsFromGMT: 0)!
 func day(_ y: Int, _ m: Int, _ d: Int, _ hour: Int = 12) -> Date {
     utc.date(from: DateComponents(year: y, month: m, day: d, hour: hour))!
 }
-let byMonth: [AppearancePreset] = [.classic, .valentines, .classic, .classic, .classic, .classic,
-                                   .fourthOfJuly, .classic, .classic, .halloween, .classic, .christmas]
+let byMonth: [AppearancePreset] = [.classic, .valentines, .stPatricks, .classic, .classic, .classic,
+                                   .fourthOfJuly, .classic, .classic, .halloween, .thanksgiving, .christmas]
 for (i, expected) in byMonth.enumerated() {
-    for d in [1, 15, 28] {
+    for d in [8, 15, 25] {
         check(AppearancePreset.holidayAuto.resolved(on: day(2026, i + 1, d), calendar: utc) == expected,
               "Holiday Auto month \(i + 1) day \(d) is not \(expected)")
     }
 }
 check(AppearancePreset.holidayAuto.resolved(on: day(2028, 2, 29), calendar: utc) == .valentines, "Leap day lost Valentine's")
-check(AppearancePreset.holidayAuto.resolved(on: day(2026, 12, 31, 23), calendar: utc) == .christmas, "New Year's Eve lost Christmas")
-check(AppearancePreset.holidayAuto.resolved(on: day(2027, 1, 1, 0), calendar: utc) == .classic, "New Year kept Christmas")
+// Both sides of every switch
+for (y, m, d, hour, expected) in [
+    (2026, 12, 1, 0, .christmas), (2026, 12, 25, 23, .christmas), (2026, 12, 26, 0, .newYear), (2026, 12, 31, 23, .newYear),
+    (2027, 1, 1, 0, .newYear), (2027, 1, 7, 23, .newYear), (2027, 1, 8, 0, .classic), (2027, 1, 31, 23, .classic),
+    (2027, 2, 1, 0, .valentines), (2027, 2, 28, 23, .valentines), (2027, 3, 1, 0, .stPatricks), (2027, 3, 31, 23, .stPatricks),
+    (2027, 4, 1, 0, .classic), (2027, 7, 1, 0, .fourthOfJuly), (2027, 7, 31, 23, .fourthOfJuly), (2027, 8, 1, 0, .classic),
+    (2027, 10, 1, 0, .halloween), (2027, 10, 31, 23, .halloween), (2027, 11, 1, 0, .thanksgiving), (2027, 11, 30, 23, .thanksgiving),
+] as [(Int, Int, Int, Int, AppearancePreset)] {
+    let got = AppearancePreset.holidayAuto.resolved(on: day(y, m, d, hour), calendar: utc)
+    check(got == expected, "Holiday Auto \(y)-\(m)-\(d) \(hour):00 is \(got), not \(expected)")
+}
+// The midnight finale is the year's first minute, in the calendar's time zone
+let newYearMidnight = day(2027, 1, 1, 0)
+check(AppearancePreset.isNewYearsMinute(newYearMidnight, calendar: utc)
+      && AppearancePreset.isNewYearsMinute(newYearMidnight.addingTimeInterval(59), calendar: utc), "New Year's minute missed")
+check(!AppearancePreset.isNewYearsMinute(newYearMidnight.addingTimeInterval(-1), calendar: utc)
+      && !AppearancePreset.isNewYearsMinute(newYearMidnight.addingTimeInterval(60), calendar: utc)
+      && !AppearancePreset.isNewYearsMinute(day(2027, 2, 1, 0), calendar: utc), "New Year's minute is too wide")
 check(AppearancePreset.holidayAuto.resolved(on: day(2026, 10, 31, 23), calendar: utc) == .halloween, "Halloween night lost")
 for preset in AppearancePreset.allCases where preset != .holidayAuto {
     check(preset.resolved(on: day(2026, 10, 3), calendar: utc) == preset, "\(preset) resolved to another look")
 }
 check(AppearancePreset.allCases.compactMap(\.holiday).count == Holiday.allCases.count, "Holiday mapping incomplete")
-// The month table is Gregorian even when the user's preferred calendar is not
+// The date table is Gregorian even when the user's preferred calendar is not
 for identifier in [Calendar.Identifier.hebrew, .islamicUmmAlQura, .chinese] {
     var other = Calendar(identifier: identifier)
     other.timeZone = utc.timeZone
     check(AppearancePreset.holidayAuto.resolved(on: day(2026, 12, 15), calendar: other) == .christmas,
           "\(identifier) calendar lost Christmas")
-    check(AppearancePreset.holidayAuto.resolved(on: day(2026, 3, 15), calendar: other) == .classic,
-          "\(identifier) calendar picked a holiday in March")
+    check(AppearancePreset.holidayAuto.resolved(on: day(2026, 4, 15), calendar: other) == .classic,
+          "\(identifier) calendar picked a holiday in April")
 }
-// The month boundary follows the calendar's time zone
+// The boundary follows the calendar's time zone
 var tokyo = utc
 tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
 check(AppearancePreset.holidayAuto.resolved(on: day(2026, 11, 30, 20), calendar: tokyo) == .christmas,
       "Holiday Auto ignored the local time zone")
+check(AppearancePreset.isNewYearsMinute(day(2026, 12, 31, 15), calendar: tokyo)
+      && !AppearancePreset.isNewYearsMinute(newYearMidnight, calendar: tokyo), "New Year's minute ignored the local time zone")
 
 let atmosphereNoon = AtmosphereState(
     weatherCode: 0, isDay: true, localMinute: 720, sunriseMinute: 390, sunsetMinute: 1170,
@@ -132,7 +154,7 @@ for h in Holiday.allCases {
         check(festive.sky.count <= HolidayEffects.maxSky, "\(h) sky limit exceeded")
         check(festive.fireworks.count <= HolidayEffects.maxFireworks, "\(h) firework limit exceeded")
     }
-    check(h != .fourthOfJuly || !festive.fireworks.isEmpty, "No fireworks on the 4th")
+    check(!h.launchesFireworks || !festive.fireworks.isEmpty, "\(h) has no fireworks")
     check(h == .fourthOfJuly || !festive.sky.isEmpty, "\(h) sky is empty")
     let still = festive.time
     festive.update(holiday: h, frame: frame(601), dt: 1 / 30, animate: false)
@@ -172,6 +194,23 @@ for h in Holiday.allCases {
     check(festive.sky.isEmpty && festive.bursts.isEmpty && festive.fireworks.isEmpty && festive.time == 0,
           "\(h) reset left decor")
 }
+// The finale launches more shells than an ordinary minute, within the same cap
+func shellsLaunched(finale: Bool) -> Int {
+    festive.reset()
+    var launched = 0, newest: (x: CGFloat, burstY: CGFloat)?
+    for n in 1...1800 {
+        festive.update(holiday: .newYear, frame: frame(n), dt: 1 / 30, animate: true, finale: finale)
+        check(festive.fireworks.count <= HolidayEffects.maxFireworks, "Finale exceeded the firework limit")
+        if let last = festive.fireworks.last, newest?.x != last.x || newest?.burstY != last.burstY {
+            launched += 1
+            newest = (last.x, last.burstY)
+        }
+    }
+    return launched
+}
+let ordinaryShells = shellsLaunched(finale: false), finaleShells = shellsLaunched(finale: true)
+check(finaleShells > ordinaryShells * 2, "The midnight finale is no busier than usual (\(finaleShells) vs \(ordinaryShells))")
+festive.reset()
 
 let living = ArtEffects()
 let impactFrame = frame(1, events: [.contact(position: origin, facing: 1), .bounce(bounce),
@@ -376,8 +415,10 @@ check(autoView.selectedPreset == .holidayAuto && autoView.appearancePreset == .h
 autoView.previewDate = Date(timeIntervalSince1970: 1_796_083_200)   // 2026-12-01
 check(autoView.appearancePreset == .christmas, "Holiday Auto did not roll over to December")
 autoView.previewDate = Date(timeIntervalSince1970: 1_798_761_600)   // 2027-01-01
+check(autoView.appearancePreset == .newYear, "Holiday Auto did not ring in the new year")
+autoView.previewDate = Date(timeIntervalSince1970: 1_799_366_400)   // 2027-01-08
 check(autoView.appearancePreset == .classic, "Holiday Auto did not return to Classic")
-for preset in [AppearancePreset.valentines, .halloween, .christmas, .fourthOfJuly] {
+for preset in AppearancePreset.allCases where preset.holiday != nil {
     let plain = artView(.classic), festive = artView(preset)
     for n in 0..<240 {
         plain.step(now: 90 + Double(n) / 60, dt: 1 / 60)

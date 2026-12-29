@@ -1,8 +1,9 @@
 import AppKit
 
 // MARK: - Holiday appearances
-// Love Match, Haunted Court, Candy Cane Classic and Star-Spangled Smash share
-// one effects layer: sky decor behind the court, court decals, net
+// Love Match, Haunted Court, Candy Cane Classic, Star-Spangled Smash, Midnight
+// Rally, Lucky Bounce and Harvest Rally share one effects layer (the last three
+// are drawn in SeasonalLooks): sky decor behind the court, court decals, net
 // decorations, floor bursts at live impacts, and a costume for the ball and
 // its trail (the paddle costumes live in HolidayCostumes). Like ArtEffects it
 // only reads the engine's ordered frame events, and all of its randomness
@@ -10,7 +11,7 @@ import AppKit
 // same rallies as Classic.
 
 enum Holiday: String, CaseIterable {
-    case valentines, halloween, christmas, fourthOfJuly
+    case valentines, halloween, christmas, fourthOfJuly, newYear, stPatricks, thanksgiving
 
     /// Scoreboard names for Team A (near) and Team B (far).
     var teamNames: (a: String, b: String) {
@@ -19,8 +20,14 @@ enum Holiday: String, CaseIterable {
         case .halloween: return ("GHOULS", "GOBLINS")
         case .christmas: return ("ELVES", "REINDEER")
         case .fourthOfJuly: return ("STARS", "STRIPES")
+        case .newYear: return ("TOASTS", "CHEERS")
+        case .stPatricks: return ("SHAMROCKS", "LEPRECHAUNS")
+        case .thanksgiving: return ("TURKEYS", "PILGRIMS")
         }
     }
+
+    /// Fireworks fill the sky, with a big shell after every finished rally.
+    var launchesFireworks: Bool { self == .fourthOfJuly || self == .newYear }
 }
 
 /// SplitMix64: deterministic decor randomness, independent of the rally RNG.
@@ -96,6 +103,7 @@ final class HolidayEffects {
     private var rng = HolidayRNG(seed: HolidayEffects.seed)
     private var lastFrame: Int?
     private var lastLive: Bool?
+    private var finaleShells = 0
     private var fireworkTimer: CGFloat = 0.4
     private var skyHoliday: Holiday?
 
@@ -107,6 +115,7 @@ final class HolidayEffects {
         rng = HolidayRNG(seed: Self.seed)
         lastFrame = nil
         lastLive = nil
+        finaleShells = 0
         fireworkTimer = 0.4
         skyHoliday = nil
     }
@@ -114,8 +123,9 @@ final class HolidayEffects {
     // MARK: Update
 
     /// Adapts one display step. `animate` is false under Reduce motion: the
-    /// sky holds still, but impacts still mark the court.
-    func update(holiday: Holiday, frame: ArtFrame, dt: CGFloat, animate: Bool) {
+    /// sky holds still, but impacts still mark the court. `finale` is the first
+    /// minute of the new year: Midnight Rally's shells come thick and fast.
+    func update(holiday: Holiday, frame: ArtFrame, dt: CGFloat, animate: Bool, finale: Bool = false) {
         guard lastFrame != frame.number else { return }
         lastFrame = frame.number
         if skyHoliday != holiday {
@@ -135,7 +145,7 @@ final class HolidayEffects {
         }
         // Every finished rally gets a finale shell. Under Reduce motion it would never
         // age, and frozen shells would evict the static opening fireworks.
-        if animate, holiday == .fourthOfJuly, lastLive == true, !frame.live {
+        if animate, holiday.launchesFireworks, lastLive == true, !frame.live {
             launchFirework(big: true)
         }
         lastLive = frame.live
@@ -150,12 +160,21 @@ final class HolidayEffects {
         while sky.count < min(Self.maxSky, targetCount(holiday)) {
             sky.append(makeParticle(holiday, entering: true))
         }
-        if holiday == .fourthOfJuly {
+        if holiday.launchesFireworks {
             for i in fireworks.indices { fireworks[i].age += dt }
             fireworks.removeAll { $0.finished }
             fireworkTimer -= dt
-            if fireworkTimer <= 0 {
-                fireworkTimer = rng.range(0.6, 1.5)
+            if finale {
+                // About five in two seconds: as many as finish before `maxFireworks`
+                // would evict one that is still blooming
+                if fireworkTimer <= 0 || fireworkTimer > 0.48 {
+                    fireworkTimer = rng.range(0.36, 0.48)
+                    finaleShells += 1
+                    launchFirework(big: finaleShells.isMultiple(of: 3))
+                }
+            } else if fireworkTimer <= 0 {
+                // Confetti shares Midnight Rally's sky, so its shells are sparser
+                fireworkTimer = holiday == .newYear ? rng.range(1.1, 2.2) : rng.range(0.6, 1.5)
                 launchFirework(big: false)
             }
         }
@@ -173,12 +192,15 @@ final class HolidayEffects {
         case .halloween: return 5
         case .christmas: return 44
         case .fourthOfJuly: return 0
+        case .newYear: return 40
+        case .stPatricks: return 16
+        case .thanksgiving: return 18
         }
     }
 
     private func prefillSky(_ holiday: Holiday) {
         for _ in 0..<targetCount(holiday) { sky.append(makeParticle(holiday, entering: false)) }
-        if holiday == .fourthOfJuly {
+        if holiday.launchesFireworks {
             // Open on a sky that is already celebrating
             launchFirework(big: false)
             fireworks[fireworks.count - 1].age = fireworks[fireworks.count - 1].fuse + 0.35
@@ -208,6 +230,18 @@ final class HolidayEffects {
                                size: rng.range(0.002, 0.006), phase: rng.range(0, .pi * 2), tint: 0)
         case .fourthOfJuly:
             return SkyParticle(x: 0, y: 0, vx: 0, vy: 0, size: 0, phase: 0, tint: 0)
+        case .newYear:
+            return SkyParticle(x: rng.range(-0.02, 1.02), y: entering ? 1.04 : rng.range(0, 1),
+                               vx: rng.range(-0.008, 0.008), vy: -rng.range(0.035, 0.080),
+                               size: rng.range(0.0035, 0.0075), phase: rng.range(0, .pi * 2), tint: Int(rng.unit() * 4))
+        case .stPatricks:
+            return SkyParticle(x: rng.range(0, 1), y: entering ? 1.08 : rng.range(0, 1),
+                               vx: rng.range(-0.004, 0.012), vy: -rng.range(0.018, 0.040),
+                               size: rng.range(0.008, 0.017), phase: rng.range(0, .pi * 2), tint: Int(rng.unit() * 4))
+        case .thanksgiving:
+            return SkyParticle(x: rng.range(-0.10, 0.95), y: entering ? 1.08 : rng.range(0, 1),
+                               vx: rng.range(0.006, 0.024), vy: -rng.range(0.028, 0.058),
+                               size: rng.range(0.012, 0.026), phase: rng.range(0, .pi * 2), tint: Int(rng.unit() * 4))
         }
     }
 
@@ -228,7 +262,7 @@ final class HolidayEffects {
         CGColor(red: 1, green: 0.82, blue: 0.2, alpha: 1), CGColor(red: 0.3, green: 0.6, blue: 1, alpha: 1),
     ]
 
-    private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
+    func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
         CGColor(red: r, green: g, blue: b, alpha: a)
     }
 
@@ -280,7 +314,7 @@ final class HolidayEffects {
     }
 
     /// A closed outline given in feet around a court-space center, projected.
-    private func courtShape(_ project: (Vec3) -> CGPoint, center: Vec3,
+    func courtShape(_ project: (Vec3) -> CGPoint, center: Vec3,
                             _ feet: [(CGFloat, CGFloat)], height: CGFloat = 0) -> CGPath {
         let path = CGMutablePath()
         for (i, f) in feet.enumerated() {
@@ -292,7 +326,7 @@ final class HolidayEffects {
         return path
     }
 
-    private func heartFeet(size: CGFloat, flip: Bool = false) -> [(CGFloat, CGFloat)] {
+    func heartFeet(size: CGFloat, flip: Bool = false) -> [(CGFloat, CGFloat)] {
         (0..<40).map { i -> (CGFloat, CGFloat) in
             let t = CGFloat(i) / 40 * .pi * 2
             let u = pow(sin(t), 3)
@@ -313,8 +347,9 @@ final class HolidayEffects {
 
     /// The animated sky. With `composited`, the parts `skySprites` returns
     /// (Valentine's bokeh, Halloween's fog) are left out: a window shows them
-    /// as Core Animation layers. The Halloween moon is never drawn here; it is
-    /// part of the cached background (`drawStaticSky`).
+    /// as Core Animation layers. The Halloween moon and St. Patrick's
+    /// rainbow are never drawn here; they are part of the cached background
+    /// (`drawStaticSky`).
     func drawSky(_ ctx: CGContext, holiday: Holiday, bounds: CGRect, composited: Bool = false) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -372,7 +407,15 @@ final class HolidayEffects {
             }
         case .fourthOfJuly:
             drawStars(ctx, count: 50, pt: pt, scale: h)
-            for f in fireworks { drawFirework(ctx, f, pt: pt, scale: h) }
+            for f in fireworks { drawFirework(ctx, f, color: fireworkColor, pt: pt, scale: h) }
+        case .newYear:
+            drawStars(ctx, count: 40, pt: pt, scale: h)
+            for f in fireworks { drawFirework(ctx, f, color: toastColor, pt: pt, scale: h) }
+            drawConfetti(ctx, pt: pt, height: h)
+        case .stPatricks:
+            drawDriftingClovers(ctx, pt: pt, height: h)
+        case .thanksgiving:
+            drawFallingLeaves(ctx, pt: pt, height: h)
         }
     }
 
@@ -460,7 +503,7 @@ final class HolidayEffects {
             if let image = makeFog(width: bounds.width, height: bounds.height, scale: scale) {
                 sky.fog = (FogKey(width: bounds.width, height: bounds.height, scale: scale), image)
             }
-        case .christmas, .fourthOfJuly:
+        case .christmas, .fourthOfJuly, .newYear, .stPatricks, .thanksgiving:
             break
         }
         return sky
@@ -508,7 +551,7 @@ final class HolidayEffects {
                                     frame: CGRect(x: bounds.minX, y: top - fog.rect.height,
                                                   width: fog.rect.width, height: fog.rect.height),
                                     opacity: 1, band: .overSky)]
-        case .christmas, .fourthOfJuly:
+        case .christmas, .fourthOfJuly, .newYear, .stPatricks, .thanksgiving:
             return []
         }
     }
@@ -521,10 +564,11 @@ final class HolidayEffects {
     }
 
     /// Sky decor that never moves, drawn into the view's cached background:
-    /// Halloween's harvest moon, its halo and craters. (Blended every frame,
+    /// St. Patrick's rainbow, and Halloween's harvest moon, its halo and craters. (Blended every frame,
     /// its sprite cost about a millisecond at 4K.) Static and pure, so an
     /// appearance's background can be prepared off the main thread.
     static func drawStaticSky(_ ctx: CGContext, holiday: Holiday, bounds: CGRect) {
+        if holiday == .stPatricks { drawRainbow(ctx, bounds: bounds) }
         guard holiday == .halloween else { return }
         let moon = Self.moonGeometry(bounds)
         drawMoon(ctx, center: moon.center, radius: moon.radius, scale: RenderCache.deviceScale(of: ctx))
@@ -616,7 +660,8 @@ final class HolidayEffects {
         ctx.restoreGState()
     }
 
-    private func drawFirework(_ ctx: CGContext, _ f: Firework, pt: (CGFloat, CGFloat) -> CGPoint, scale: CGFloat) {
+    private func drawFirework(_ ctx: CGContext, _ f: Firework, color: (Int, CGFloat) -> CGColor,
+                              pt: (CGFloat, CGFloat) -> CGPoint, scale: CGFloat) {
         if f.age < f.fuse {
             // Rising shell with a short sparkling tail
             let k = f.age / f.fuse
@@ -656,8 +701,8 @@ final class HolidayEffects {
         let apart = radius * 0.72 * chord > lineWidth + 2 && radius * chord > maxTip * 2 + 2
         let streaks = [CGMutablePath(), CGMutablePath()]
         let tips = [CGMutablePath(), CGMutablePath()]
-        let streakColors = [fireworkColor(f.tint, 0.9 * fade), fireworkColor(f.tint + 1, 0.9 * fade)]
-        let tipColors = [fireworkColor(f.tint, fade), fireworkColor(f.tint + 1, fade)]
+        let streakColors = [color(f.tint, 0.9 * fade), color(f.tint + 1, 0.9 * fade)]
+        let tipColors = [color(f.tint, fade), color(f.tint + 1, fade)]
         ctx.setLineWidth(lineWidth)
         for s in 0..<f.sparks {
             let a = CGFloat(s) / CGFloat(f.sparks) * .pi * 2 + CGFloat(f.tint)
@@ -807,6 +852,9 @@ final class HolidayEffects {
                 }
             }
             ctx.fillPath()
+        case .newYear: drawMidnightCourt(ctx, project: project)
+        case .stPatricks: drawLuckyCourt(ctx, project: project)
+        case .thanksgiving: drawHarvestCourt(ctx, project: project)
         }
     }
 
@@ -855,15 +903,19 @@ final class HolidayEffects {
     static let bulbCount = 24
 
     /// The parts of the net decor that never move, drawn into the view's
-    /// cached net image: Christmas's light-string wire.
+    /// cached net image: Christmas's light-string wire and the newer holidays' garlands.
     func drawNetStatic(_ ctx: CGContext, holiday: Holiday, project: (Vec3) -> CGPoint, scale: CGFloat) {
-        guard holiday == .christmas else { return }
+        guard ![.valentines, .halloween, .fourthOfJuly].contains(holiday) else { return }
         func top(_ wx: CGFloat, below feet: CGFloat = 0) -> CGPoint {
             project(Vec3(x: wx, y: Court.netTopY(wx) - feet / Court.ftPerY, z: 0.5))
         }
         let n = Self.bulbCount
         ctx.saveGState()
         defer { ctx.restoreGState() }
+        guard holiday == .christmas else {
+            drawGarland(ctx, holiday: holiday, top: { top($0, below: $1) }, scale: scale)
+            return
+        }
         ctx.setStrokeColor(rgb(0.05, 0.20, 0.08, 0.9))
         ctx.setLineWidth(max(0.8, scale * 0.0016))
         ctx.move(to: top(-1, below: 0.1))
@@ -955,6 +1007,8 @@ final class HolidayEffects {
                 ctx.closePath()
                 ctx.fillPath()
             }
+        case .newYear, .stPatricks, .thanksgiving:
+            drawNetOrnaments(ctx, holiday: holiday, top: { top($0, below: $1) }, scale: scale)
         }
     }
 
@@ -1058,6 +1112,12 @@ final class HolidayEffects {
                     ctx.setFillColor(i.isMultiple(of: 2) ? rgb(1, 0.85, 0.4, fade) : patriot(i, fade))
                     ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
                 }
+            case (.newYear, _):
+                drawToastBurst(ctx, burst, k: k, fade: fade, project: project, pixelsPerFoot: pixelsPerFoot)
+            case (.stPatricks, _):
+                drawLuckyBurst(ctx, burst, team: team, k: k, fade: fade, project: project, pixelsPerFoot: pixelsPerFoot)
+            case (.thanksgiving, _):
+                drawHarvestBurst(ctx, burst, team: team, k: k, fade: fade, project: project, pixelsPerFoot: pixelsPerFoot)
             }
         }
     }
@@ -1097,11 +1157,14 @@ final class HolidayEffects {
         case .halloween: drawEyeball(ctx, theme: theme, center: p, radius: r, spin: spin, heading: heading)
         case .christmas: drawSnowball(ctx, center: p, radius: r, spin: spin)
         case .fourthOfJuly: drawRocket(ctx, center: p, radius: r, heading: heading)
+        case .newYear: drawDiscoBall(ctx, center: p, radius: r, spin: spin)
+        case .stPatricks: drawCoinBall(ctx, center: p, radius: r, spin: spin)
+        case .thanksgiving: drawCranberry(ctx, center: p, radius: r, spin: spin)
         }
     }
 
     /// A soft round glow: a radial gradient, far cheaper per frame than a blur.
-    private func glow(_ ctx: CGContext, at c: CGPoint, radius: CGFloat,
+    func glow(_ ctx: CGContext, at c: CGPoint, radius: CGFloat,
                       _ r: CGFloat, _ g: CGFloat, _ b: CGFloat, alpha: CGFloat) {
         guard radius > 0, let grad = CGGradient(colorsSpace: RenderCache.sRGB,
                                                 colors: [rgb(r, g, b, alpha), rgb(r, g, b, 0)] as CFArray,
@@ -1339,6 +1402,9 @@ final class HolidayEffects {
                     ctx.setFillColor(rgb(1, 0.85, 0.4, pt.frac))
                     ctx.fillEllipse(in: CGRect(x: c.x + jx - s, y: c.y + jy - s, width: s * 2, height: s * 2))
                 }
+            case .newYear: drawGlitter(ctx, pt, gold: false)
+            case .stPatricks: drawGlitter(ctx, pt, gold: true)
+            case .thanksgiving: drawLeafTrail(ctx, pt)
             }
         }
     }

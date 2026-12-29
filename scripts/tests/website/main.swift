@@ -63,12 +63,13 @@ final class WebsiteCheck: NSObject, WKNavigationDelegate {
                     const assert = (value, message) => { if (!value) throw new Error(message); };
                     const names = ["Classic", "Black Light", "Living Court", "Ink-and-paper", "Rally Painting",
                                    "Sun-Faded Rec League", "Saturday Broadcast", "Love Match", "Haunted Court",
-                                   "Candy Cane Classic", "Star-Spangled Smash"];
+                                   "Candy Cane Classic", "Star-Spangled Smash", "Midnight Rally", "Lucky Bounce",
+                                   "Harvest Rally"];
                     const buttons = [...document.querySelectorAll(".appearance-button")];
                     const panels = [...document.querySelectorAll(".shot-panel")];
-                    assert(buttons.length === 11 && panels.length === 11, "Eleven appearances required");
+                    assert(buttons.length === 14 && panels.length === 14, "Fourteen appearances required");
                     assert(buttons.every((b, i) => b.textContent === names[i]), "Incorrect appearance labels");
-                    assert(new Set(panels.map(p => p.id)).size === 11, "Duplicate panel IDs");
+                    assert(new Set(panels.map(p => p.id)).size === 14, "Duplicate panel IDs");
                     const heroStart = {
                         classicActive: document.querySelectorAll(".monitor-screen img.is-active").length === 1 &&
                             document.querySelector(".monitor-screen img").classList.contains("is-active"),

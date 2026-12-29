@@ -45,10 +45,11 @@ swiftc -sdk "$(xcrun --show-sdk-path)" -target "$(uname -m)-apple-macos14.0" \
 - `--singles` / `--doubles` — force the game format
 - `--profile=casual|dink-battle|fast-hands|power-game` — override rally personality
 - `--blacklight` — force the neon-on-black theme
-- `--appearance=classic|blacklight|living-court|ink-and-paper|rally-painting|picture-reveal|valentines|halloween|christmas|fourth-of-july|holiday-auto|…` —
+- `--appearance=classic|blacklight|living-court|ink-and-paper|rally-painting|picture-reveal|valentines|halloween|christmas|fourth-of-july|new-year|st-patricks|thanksgiving|holiday-auto|…` —
   override saved Appearance; `--classic` and `--blacklight` remain supported
 - `--date=YYYY-MM-DD` — synthetic calendar date (UTC) for the clock, daily drill, and
-  Holiday Auto's month (seeded runs otherwise use a fixed October day)
+  Holiday Auto (seeded runs otherwise use a fixed October day); `--date=2027-01-01` with
+  `startClock` 0 shows Midnight Rally's one-minute finale
 - `--rotation=classic,blacklight,…` / `--rotation-minutes=N` — synthetic appearance rotation
 - `--prepare-async` — prepare a new appearance off the main thread and switch when it
   is ready, as a window does (for benches: frames then depend on thread timing). A
@@ -113,7 +114,7 @@ max and mean channel delta). On pull requests CI renders both the base branch an
 head, prints the diff and uploads the frames as the `appearance-frames` artifact, so a
 rendering change can be checked for unintended visual differences.
 
-`scripts/preview/theme-shots.sh` regenerates the download page's eleven fixed appearance-gallery
+`scripts/preview/theme-shots.sh` regenerates the download page's fourteen fixed appearance-gallery
 screenshots. All but Rally Painting use the same seed and frame; Rally Painting
 uses a later frame to show accumulated artwork. All use no-spin framing.
 Defaults are seed 42, frame 210 (about 7 seconds), and painting frame 3000
@@ -201,9 +202,10 @@ download page's brand face: `BrandFont.swift` registers the bundled
 `Resources/Monoton-Regular.ttf` for the process (falling back to SF Rounded).
 Each `Theme` carries a `clockGradient` and optional `clockGlow`; Classic uses
 the site's sunset brand gradient and pink glow, other appearances complementary ones. `AppearancePreset.swift` defines the
-thirteen mutually exclusive choices and their `Theme` palettes. Holiday Auto
-resolves by month (Feb/Jul/Oct/Dec → Love Match/Star-Spangled Smash/Haunted
-Court/Candy Cane Classic, else Classic); the view keeps `selectedPreset` and the
+sixteen mutually exclusive choices and their `Theme` palettes. Holiday Auto
+resolves by date (Dec 26 – Jan 7 → Midnight Rally; Feb/Mar/Jul/Oct/Nov/Dec 1–25 →
+Love Match/Lucky Bounce/Star-Spangled Smash/Haunted Court/Harvest Rally/Candy Cane
+Classic; else Classic); the view keeps `selectedPreset` and the
 drawn `appearancePreset`, re-resolving at minute boundaries and on `previewDate`. The Appearance and
 game format are chosen in Options (`ThemeSettings` / `MatchSettings`, existing
 keys `Theme` / `GameFormat`).
@@ -235,17 +237,20 @@ the Pickleball Screensaver Helper), or `FolderPictureProvider` (security-scoped 
 bookmarks). Photos are never
 copied or uploaded and decoding stays off the render thread. Appearance changes,
 reseeds, and format changes reset visual history.
-`HolidayEffects.swift` owns the four holiday looks: sky decor (hearts, bats and
+`HolidayEffects.swift` owns the seven holiday looks (`SeasonalLooks.swift`, an
+extension, draws Midnight Rally, Lucky Bounce and Harvest Rally): sky decor (hearts, bats and
 moon, snow, fireworks), court decals, net decorations, impact bursts, and costumed
 ball/trail renderers (Cupid's arrow, eyeball, snowball, bottle rocket; the arrow
 and rocket follow the ball's on-screen heading). `HolidayCostumes.swift` renders
 each holiday's paddle costume (upside-down heart, jack-o'-lantern, Christmas
-tree, stars-and-stripes star) once per theme into a `paddle.png`-sized bitmap
+tree, stars-and-stripes star, clock, shamrock, turkey) once per theme into a `paddle.png`-sized bitmap
 that keeps the sprite's handle, so the grip pivot and face-center contact are
 unchanged; holidays also rename TEAM A/B (`Holiday.teamNames`). HolidayEffects
 reads the same `ArtFrame` events, uses its own SplitMix64
 RNG (never the rally RNG), caps sky/burst/firework counts, and freezes the sky
-under Reduce motion.
+under Reduce motion. In the first minute of January 1 (`isNewYearFinale`) Midnight
+Rally launches shells faster and shows a HAPPY NEW YEAR banner (`new-year` overlay)
+in the GAME banner's place.
 
 Framing is cached for the whole rotation envelope; sprites and trails are
 layered relative to the camera's side of the net. Team colors are stable

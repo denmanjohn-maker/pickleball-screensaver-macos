@@ -17,7 +17,8 @@
 //   --singles / --doubles        force the game format
 //   --profile=casual|dink-battle|fast-hands|power-game
 //   --appearance=NAME  classic|blacklight|living-court|ink-and-paper|rally-painting|sun-faded-rec-league|saturday-broadcast|picture-reveal|
-//                      valentines|halloween|christmas|fourth-of-july|holiday-auto
+//                      valentines|halloween|christmas|fourth-of-july|
+//                      new-year|st-patricks|thanksgiving|holiday-auto
 //   --rotation=classic,blacklight  rotate selected appearances; --rotation-minutes=N
 //   --prepare-async  prepare a new appearance off the main thread and switch once it is
 //                  ready, as a window does (frames then depend on thread timing; for benches)

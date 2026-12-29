@@ -12,6 +12,9 @@ enum AppearancePreset: String, CaseIterable {
     case halloween
     case christmas
     case fourthOfJuly = "fourth-of-july"
+    case newYear = "new-year"
+    case stPatricks = "st-patricks"
+    case thanksgiving
     case holidayAuto = "holiday-auto"
 
     var title: String {
@@ -28,6 +31,9 @@ enum AppearancePreset: String, CaseIterable {
         case .halloween: return "Haunted Court"
         case .christmas: return "Candy Cane Classic"
         case .fourthOfJuly: return "Star-Spangled Smash"
+        case .newYear: return "Midnight Rally"
+        case .stPatricks: return "Lucky Bounce"
+        case .thanksgiving: return "Harvest Rally"
         case .holidayAuto: return "Holiday Auto"
         }
     }
@@ -39,26 +45,44 @@ enum AppearancePreset: String, CaseIterable {
         case .halloween: return .halloween
         case .christmas: return .christmas
         case .fourthOfJuly: return .fourthOfJuly
+        case .newYear: return .newYear
+        case .stPatricks: return .stPatricks
+        case .thanksgiving: return .thanksgiving
         default: return nil
         }
     }
 
     /// The preset actually drawn on `date`. Holiday Auto wears each holiday for
-    /// its whole month and is Classic the rest of the year; every other preset
-    /// is itself.
-    /// The months are Gregorian whatever the user's preferred calendar; only
+    /// its whole month, except that New Year's runs from the day after Christmas
+    /// through January 7, and is Classic the rest of the year; every other
+    /// preset is itself.
+    /// The dates are Gregorian whatever the user's preferred calendar; only
     /// `calendar`'s time zone is used, so the switch happens at local midnight.
     func resolved(on date: Date, calendar: Calendar) -> AppearancePreset {
         guard self == .holidayAuto else { return self }
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
-        switch gregorian.component(.month, from: date) {
-        case 2: return .valentines
-        case 7: return .fourthOfJuly
-        case 10: return .halloween
-        case 12: return .christmas
+        let day = Self.gregorian(calendar).dateComponents([.month, .day], from: date)
+        switch (day.month ?? 0, day.day ?? 0) {
+        case (12, 26...), (1, ...7): return .newYear
+        case (2, _): return .valentines
+        case (3, _): return .stPatricks
+        case (7, _): return .fourthOfJuly
+        case (10, _): return .halloween
+        case (11, _): return .thanksgiving
+        case (12, _): return .christmas
         default: return .classic
         }
+    }
+
+    /// True for the first minute of a (Gregorian) new year in `calendar`'s time zone.
+    static func isNewYearsMinute(_ date: Date, calendar: Calendar) -> Bool {
+        let c = gregorian(calendar).dateComponents([.month, .day, .hour, .minute], from: date)
+        return c.month == 1 && c.day == 1 && c.hour == 0 && c.minute == 0
+    }
+
+    private static func gregorian(_ calendar: Calendar) -> Calendar {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return gregorian
     }
 
     var theme: Theme {
@@ -339,6 +363,106 @@ enum AppearancePreset: String, CaseIterable {
                 color(1, 1, 1),
                 color(0.40, 0.62, 1)]
             t.clockGlow = color(1, 1, 1, 0.40)
+            return t
+        case .newYear:
+            // Midnight Rally: a clock on black and gold, a mirror ball, confetti and fireworks.
+            var t = Theme.classic
+            t.courtSurface = color(0.27, 0.20, 0.08)
+            t.serviceBox = color(0.07, 0.07, 0.15)
+            t.courtLine = color(1, 0.84, 0.42, 0.96)
+            t.grainRow = color(1, 0.90, 0.60, 0.035)
+            t.grainCol = color(1, 0.90, 0.60, 0.02)
+            t.netMesh = color(0.01, 0.01, 0.03, 0.55)
+            t.netStrand = color(0.90, 0.80, 0.55, 0.32)
+            t.netTape = color(0.95, 0.95, 1, 0.98)
+            t.netPost = color(0.55, 0.42, 0.16)
+            t.ballOutline = color(0.25, 0.26, 0.42)
+            t.ballBody = color(0.86, 0.89, 0.97)
+            t.ballHighlight = color(1, 1, 1, 0.70)
+            t.ballTrail = NSColor(calibratedRed: 1, green: 0.86, blue: 0.50, alpha: 1)
+            t.backgroundBase = color(0.015, 0.015, 0.05)
+            t.usesBackgroundImage = false
+            t.backgroundGlowInner = color(0.22, 0.15, 0.30, 0.55)
+            t.backgroundGlowOuter = color(0.015, 0.015, 0.05, 0)
+            t.glassFill = color(0.03, 0.03, 0.08, 0.86)
+            t.glassStroke = color(1, 0.84, 0.42, 0.38)
+            t.cardFill = color(0.06, 0.05, 0.12, 0.90)
+            t.accent = NSColor(calibratedRed: 1, green: 0.82, blue: 0.36, alpha: 1)
+            t.teamA = NSColor(calibratedRed: 1, green: 0.74, blue: 0.20, alpha: 1)
+            t.teamB = NSColor(calibratedRed: 0.55, green: 0.76, blue: 1, alpha: 1)
+            t.glowStrength = 0.45
+            // Champagne → gold → rose gold
+            t.clockGradient = [
+                color(1, 0.96, 0.80),
+                color(1, 0.80, 0.32),
+                color(1, 0.60, 0.52)]
+            t.clockGlow = color(1, 0.80, 0.32, 0.50)
+            return t
+        case .stPatricks:
+            // Lucky Bounce: emerald boxes around a gold kitchen, a coin for a ball, a rainbow.
+            var t = Theme.classic
+            t.courtSurface = color(0.84, 0.66, 0.20)
+            t.serviceBox = color(0.03, 0.40, 0.20)
+            t.courtLine = color(1, 1, 0.94, 0.97)
+            t.grainRow = color(0, 0.08, 0.02, 0.10)
+            t.grainCol = color(0, 0.08, 0.02, 0.05)
+            t.netMesh = color(0.01, 0.10, 0.05, 0.50)
+            t.netStrand = color(0.03, 0.22, 0.11, 0.62)
+            t.netTape = color(1, 1, 0.94, 0.98)
+            t.netPost = color(0.02, 0.18, 0.09)
+            t.ballOutline = color(0.50, 0.30, 0.02)
+            t.ballBody = color(1, 0.82, 0.25)
+            t.ballHighlight = color(1, 0.97, 0.75, 0.65)
+            t.ballTrail = NSColor(calibratedRed: 1, green: 0.85, blue: 0.30, alpha: 1)
+            t.backgroundBase = color(0.01, 0.07, 0.05)
+            t.usesBackgroundImage = false
+            t.backgroundGlowInner = color(0.06, 0.32, 0.20, 0.60)
+            t.backgroundGlowOuter = color(0.01, 0.07, 0.05, 0)
+            t.glassFill = color(0.01, 0.10, 0.06, 0.86)
+            t.glassStroke = color(1, 0.84, 0.30, 0.38)
+            t.cardFill = color(0.02, 0.14, 0.08, 0.90)
+            t.accent = NSColor(calibratedRed: 1, green: 0.84, blue: 0.30, alpha: 1)
+            t.teamA = NSColor(calibratedRed: 0.20, green: 0.86, blue: 0.40, alpha: 1)
+            t.teamB = NSColor(calibratedRed: 1, green: 0.62, blue: 0.16, alpha: 1)
+            // Clover → cream → gold
+            t.clockGradient = [
+                color(0.36, 0.95, 0.50),
+                color(1, 1, 0.86),
+                color(1, 0.76, 0.22)]
+            t.clockGlow = color(0.30, 0.95, 0.45, 0.45)
+            return t
+        case .thanksgiving:
+            // Harvest Rally: burnt-orange boxes, a gingham kitchen, a cranberry ball, falling leaves.
+            var t = Theme.classic
+            t.courtSurface = color(0.90, 0.78, 0.55)
+            t.serviceBox = color(0.55, 0.23, 0.07)
+            t.courtLine = color(1, 0.95, 0.82, 0.96)
+            t.grainRow = color(0.18, 0.06, 0, 0.12)
+            t.grainCol = color(0.18, 0.06, 0, 0.05)
+            t.netMesh = color(0.14, 0.06, 0.02, 0.50)
+            t.netStrand = color(0.28, 0.14, 0.05, 0.62)
+            t.netTape = color(1, 0.90, 0.68, 0.98)
+            t.netPost = color(0.28, 0.14, 0.05)
+            t.ballOutline = color(0.35, 0.01, 0.06)
+            t.ballBody = color(0.88, 0.08, 0.18)
+            t.ballHighlight = color(1, 0.80, 0.78, 0.65)
+            t.ballTrail = NSColor(calibratedRed: 0.96, green: 0.55, blue: 0.15, alpha: 1)
+            t.backgroundBase = color(0.09, 0.04, 0.02)
+            t.usesBackgroundImage = false
+            t.backgroundGlowInner = color(0.46, 0.20, 0.07, 0.58)
+            t.backgroundGlowOuter = color(0.09, 0.04, 0.02, 0)
+            t.glassFill = color(0.12, 0.05, 0.02, 0.86)
+            t.glassStroke = color(1, 0.72, 0.36, 0.38)
+            t.cardFill = color(0.17, 0.08, 0.03, 0.90)
+            t.accent = NSColor(calibratedRed: 1, green: 0.70, blue: 0.24, alpha: 1)
+            t.teamA = NSColor(calibratedRed: 1, green: 0.66, blue: 0.14, alpha: 1)
+            t.teamB = NSColor(calibratedRed: 0.96, green: 0.28, blue: 0.36, alpha: 1)
+            // Wheat → pumpkin → cranberry
+            t.clockGradient = [
+                color(1, 0.88, 0.58),
+                color(1, 0.58, 0.18),
+                color(0.94, 0.24, 0.32)]
+            t.clockGlow = color(1, 0.55, 0.18, 0.45)
             return t
         }
     }

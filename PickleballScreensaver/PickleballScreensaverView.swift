@@ -70,7 +70,7 @@ class PickleballScreensaverView: ScreenSaverView {
     private let ballRFt: CGFloat = 0.121 * 3.5               // regulation 1.45 in radius, drawn 3.5x
     private var minBallPx: CGFloat { max(2.0, bounds.height * 0.004) }   // keep the ball visible at the far court
 
-    /// The saved choice; Holiday Auto resolves to a different `appearancePreset` by month.
+    /// The saved choice; Holiday Auto resolves to a different `appearancePreset` by date.
     private(set) var selectedPreset: AppearancePreset = .classic
     /// The appearance actually drawn.
     private(set) var appearancePreset: AppearancePreset = .classic
@@ -184,7 +184,7 @@ class PickleballScreensaverView: ScreenSaverView {
         appearanceRotation = nil
     }
 
-    /// Re-resolves Holiday Auto against today's month (the preview clock when set).
+    /// Re-resolves Holiday Auto against today's date (the preview clock when set).
     private func resolveAppearance() {
         let calendar = previewDate == nil ? Calendar.current : Self.previewCalendar
         let preset = selectedPreset.resolved(on: previewDate ?? Date(), calendar: calendar)
@@ -205,7 +205,7 @@ class PickleballScreensaverView: ScreenSaverView {
     // A new appearance's background (a full-screen gradient or wallpaper,
     // 90-180 ms at 4K) and paddle sprites (12-28 ms) are drawn on a background
     // queue while the current one stays on screen, and the switch happens on
-    // the first step after they are ready: a rotation, a Holiday Auto month or
+    // the first step after they are ready: a rotation, a Holiday Auto date or
     // a new choice in Options then shows no pause for them. A window always
     // prepares this way once it has shown a frame; the preview harness and
     // tests switch at once (so frames repeat) unless `preparesAppearanceAsync`.
@@ -860,7 +860,7 @@ class PickleballScreensaverView: ScreenSaverView {
         if minuteMark != lastMinuteMark {
             lastMinuteMark = minuteMark
             if rotates { spinT = 0 }
-            if selectedPreset == .holidayAuto { resolveAppearance() }   // month rollover
+            if selectedPreset == .holidayAuto { resolveAppearance() }   // date rollover
         }
         if !rotates { spinT = -1; courtYaw = 0 }
         if spinT >= 0 {
@@ -899,6 +899,20 @@ class PickleballScreensaverView: ScreenSaverView {
         }
     }
 
+    /// Midnight Rally's finale: a sky full of shells and a HAPPY NEW YEAR
+    /// banner for the year's first minute. Looked up once a minute.
+    private var isNewYearFinale: Bool {
+        guard appearancePreset == .newYear else { return false }
+        let date = previewDate ?? Date()
+        let minute = Int((date.timeIntervalSince1970 / 60).rounded(.down))
+        if let cached = newYearMinute, cached.minute == minute { return cached.isFinale }
+        let calendar = previewDate == nil ? Calendar.current : Self.previewCalendar
+        let isFinale = AppearancePreset.isNewYearsMinute(date, calendar: calendar)
+        newYearMinute = (minute, isFinale)
+        return isFinale
+    }
+    private var newYearMinute: (minute: Int, isFinale: Bool)?
+
     private func updateArt(dt: CGFloat) {
         guard appearancePreset == .livingCourt || appearancePreset == .rallyPainting
               || appearancePreset == .pictureReveal || appearancePreset.holiday != nil else { return }
@@ -914,7 +928,7 @@ class PickleballScreensaverView: ScreenSaverView {
                              games: engine.nearGames + engine.farGames)
         if let h = appearancePreset.holiday {
             holiday.update(holiday: h, frame: frame, dt: dt,
-                           animate: !reduceMotion)
+                           animate: !reduceMotion, finale: isNewYearFinale)
             return
         }
         guard appearancePreset == .pictureReveal else {
@@ -1307,7 +1321,7 @@ class PickleballScreensaverView: ScreenSaverView {
 
     /// Stacking order of the overlay layers (higher draws on top).
     private static let overlayOrder: [String: CGFloat] = [
-        "rail-shadow": 0.5, "rail": 1, "music-progress": 1.5, "tournament-rows": 2, "score": 3, "banner": 4, "clock": 5, "scanlines": 6, "stats": 7,
+        "rail-shadow": 0.5, "rail": 1, "music-progress": 1.5, "tournament-rows": 2, "score": 3, "banner": 4, "new-year": 4, "clock": 5, "scanlines": 6, "stats": 7,
     ]
 
     private let railSlot = ImageSlot<String>()
@@ -1319,6 +1333,7 @@ class PickleballScreensaverView: ScreenSaverView {
     private let musicProgressSlot = ImageSlot<String>()
     private let scoreSlot = ImageSlot<String>()
     private let bannerSlot = ImageSlot<String>()
+    private let newYearSlot = ImageSlot<String>()
     private let clockSlot = ImageSlot<String>()
     /// The scale the overlays were last built at, for `prepareAppearance`.
     private var lastOverlayScale: CGFloat?
@@ -1546,9 +1561,17 @@ class PickleballScreensaverView: ScreenSaverView {
         }) {
             items.append(OverlayItem(id: "score", image: image, alpha: 1))
         }
-        // Brief GAME banner when a game is won; its pulse is the layer's opacity
-        if engine.gameBannerTimer > 0 {
-            let bannerArea = CGRect(x: 0, y: scoreY + scoreSize * 1.2, width: rect.width, height: scoreSize * 5)
+        // Brief GAME banner when a game is won; its pulse is the layer's opacity.
+        // Midnight Rally's greeting takes its place for the year's first minute.
+        let bannerArea = CGRect(x: 0, y: scoreY + scoreSize * 1.2, width: rect.width, height: scoreSize * 5)
+        if isNewYearFinale {
+            if let image = newYearSlot.image(for: common, make: {
+                RenderCache.render(bannerArea, scale: scale) { self.drawNewYearBanner(ctx: $0, rect: rect) }
+            }) {
+                items.append(OverlayItem(id: "new-year", image: image,
+                                         alpha: reduceMotion ? 1 : 0.85 + 0.15 * sin(atmosphereTime * 3)))
+            }
+        } else if engine.gameBannerTimer > 0 {
             if let image = bannerSlot.image(for: common, make: {
                 RenderCache.render(bannerArea, scale: scale) { self.drawGameBanner(ctx: $0, rect: rect) }
             }) {
@@ -3462,13 +3485,24 @@ class PickleballScreensaverView: ScreenSaverView {
     /// applied where the image is composited.
     private func drawGameBanner(ctx: CGContext, rect: NSRect) {
         let size = overlayUnit(rect) * 0.038
+        let banner = NSAttributedString(string: "GAME",
+                                        attributes: textAttrs(size * 1.8, .bold, alpha: 1, color: accentYellow))
+        drawAboveScore(banner, rect: rect)
+    }
+
+    /// Midnight's greeting, in the clock's lettering, where the GAME banner goes.
+    private func drawNewYearBanner(ctx: CGContext, rect: NSRect) {
+        let size = overlayUnit(rect) * 0.038
+        drawAboveScore(teamLabel("HAPPY NEW YEAR", size * 2.6, accentYellow), rect: rect)
+    }
+
+    private func drawAboveScore(_ banner: NSAttributedString, rect: NSRect) {
+        let size = overlayUnit(rect) * 0.038
         let y = rect.height * 0.18
         let probe = NSAttributedString(string: "0", attributes: textAttrs(size, .semibold, alpha: 0.90,
                                                                          monoDigits: true))
         let scoreH = max(probe.size().height, teamLabel("TEAM A", size, theme.teamA).size().height)
         let pillTop = y + scoreH + size * 0.42
-        let banner = NSAttributedString(string: "GAME",
-                                        attributes: textAttrs(size * 1.8, .bold, alpha: 1, color: accentYellow))
         let bsz = banner.size()
         banner.draw(at: NSPoint(x: sceneRect.midX - bsz.width / 2, y: pillTop + scoreH * 0.25))
     }

@@ -51,7 +51,7 @@ grep -Fq "rally " "$work/profile.log"
 "$preview" "$work/rotation" 2 0 "${flags[@]}" --rotation=classic,blacklight \
   --rotation-minutes=1 --sim-only
 "$preview" "$work/weather" 0.25 0 "${flags[@]}" --weather=61 --local-time=07:00 --frame=0
-holidays=(valentines halloween christmas fourth-of-july)
+holidays=(valentines halloween christmas fourth-of-july new-year st-patricks thanksgiving)
 for appearance in classic blacklight living-court ink-and-paper rally-painting sun-faded-rec-league saturday-broadcast picture-reveal "${holidays[@]}"; do
   "$preview" "$work/$appearance" 8 55 --seed=42 --appearance="$appearance" \
     --motion=standard --size=320x180 --sample-every=60 --frame=7
@@ -75,7 +75,8 @@ if cmp -s "$work/classic/frame_00007.png" "$work/widgets/frame_00007.png"; then
   echo "FAIL: --widgets drew no weather or tournament cards" >&2
   exit 1
 fi
-# Holiday Auto wears each holiday for its whole month and is Classic otherwise
+# Holiday Auto wears each holiday for its whole month (New Year's from the day after
+# Christmas through January 7) and is Classic otherwise
 auto_check() {   # auto_check <date> <expected appearance>
   local date=$1 expected=$2
   "$preview" "$work/auto-$date" 8 55 --seed=42 --appearance=holiday-auto --date="$date" \
@@ -90,6 +91,11 @@ auto_check() {   # auto_check <date> <expected appearance>
 auto_check 2026-02-27 valentines
 auto_check 2026-07-01 fourth-of-july
 auto_check 2026-10-05 halloween
-auto_check 2026-12-31 christmas
-auto_check 2026-03-05 classic
+auto_check 2026-12-25 christmas
+auto_check 2026-12-26 new-year
+auto_check 2027-01-07 new-year
+auto_check 2027-01-08 classic
+auto_check 2026-03-05 st-patricks
+auto_check 2026-11-05 thanksgiving
+auto_check 2026-04-05 classic
 echo "All preview regression checks passed"

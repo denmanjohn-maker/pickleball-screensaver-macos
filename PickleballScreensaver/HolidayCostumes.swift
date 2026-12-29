@@ -41,6 +41,9 @@ enum HolidayCostumes {
         case .halloween: drawPumpkinHead(ctx, w: w, h: h, center: center, team: teamColor)
         case .christmas: drawTreeHead(ctx, w: w, h: h, team: teamColor)
         case .fourthOfJuly: drawStarHead(ctx, w: w, h: h, center: center, team: teamColor)
+        case .newYear: drawClockHead(ctx, w: w, center: center, team: teamColor)
+        case .stPatricks: drawShamrockHead(ctx, w: w, center: center, team: teamColor)
+        case .thanksgiving: drawTurkeyHead(ctx, w: w, center: center, team: teamColor)
         }
         return ctx.makeImage()
     }
@@ -229,5 +232,117 @@ enum HolidayCostumes {
         ctx.restoreGState()
         stroke(ctx, star, team.cgColor, width: w * 0.045)
         stroke(ctx, star, rgb(1, 1, 1, 0.8), width: w * 0.012)
+    }
+
+    // MARK: Midnight Rally: a clock about to strike twelve
+
+    private static func drawClockHead(_ ctx: CGContext, w: CGFloat, center c: CGPoint, team: NSColor) {
+        func disc(_ r: CGFloat) -> CGPath {
+            CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2), transform: nil)
+        }
+        /// A bar along clock angle `a` (0 = twelve), from `r0` to `r1`.
+        func bar(_ a: CGFloat, _ r0: CGFloat, _ r1: CGFloat, width: CGFloat, _ color: CGColor) {
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(width)
+            ctx.move(to: CGPoint(x: c.x + sin(a) * r0, y: c.y + cos(a) * r0))
+            ctx.addLine(to: CGPoint(x: c.x + sin(a) * r1, y: c.y + cos(a) * r1))
+            ctx.strokePath()
+        }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setLineCap(.round)
+        fill(ctx, disc(w * 0.49), [mix(team, .white, 0.35), team.cgColor, mix(team, .black, 0.35)])
+        fill(ctx, disc(w * 0.385), [rgb(1, 0.99, 0.94), rgb(0.93, 0.88, 0.76)])
+        stroke(ctx, disc(w * 0.385), rgb(0.12, 0.10, 0.18), width: w * 0.018)
+        let ink = rgb(0.10, 0.09, 0.18)
+        for hour in 0..<12 {
+            let quarter = hour.isMultiple(of: 3)
+            bar(CGFloat(hour) * .pi / 6, w * (quarter ? 0.27 : 0.31), w * 0.34, width: w * (quarter ? 0.040 : 0.020), ink)
+        }
+        bar(-0.03, 0, w * 0.19, width: w * 0.050, ink)
+        bar(-0.24, 0, w * 0.29, width: w * 0.034, ink)
+        ctx.setFillColor(rgb(0.90, 0.62, 0.15))
+        ctx.addPath(disc(w * 0.040))
+        ctx.fillPath()
+        // Glass highlight
+        ctx.setFillColor(rgb(1, 1, 1, 0.35))
+        ctx.fillEllipse(in: CGRect(x: c.x - w * 0.27, y: c.y + w * 0.10, width: w * 0.20, height: w * 0.12))
+    }
+
+    // MARK: Lucky Bounce: shamrock
+
+    private static func drawShamrockHead(_ ctx: CGContext, w: CGFloat, center c: CGPoint, team: NSColor) {
+        // The handle is the stem, so the leaves meet a little below the face center.
+        let s = w * 0.275
+        let clover = HolidayEffects.shamrockPath(center: CGPoint(x: c.x, y: c.y - w * 0.06), size: s,
+                                                 stem: false)
+        fill(ctx, clover, [mix(team, .white, 0.40), team.cgColor, mix(team, .black, 0.35)])
+        // The outline goes on per leaf, which also draws the seams between them
+        for leaf in 0..<3 {
+            let a = CGFloat.pi / 2 + CGFloat(leaf) * .pi * 2 / 3
+            let at = CGPoint(x: c.x + cos(a) * s * 0.86, y: c.y - w * 0.06 + sin(a) * s * 0.86)
+            let heart = HolidayEffects.heartPath(center: at, size: s * 0.86, rotation: a - .pi / 2)
+            stroke(ctx, heart, rgb(1, 1, 0.88, 0.95), width: w * 0.026)
+            // A vein from the middle of the clover out into the leaf
+            ctx.setStrokeColor(rgb(1, 1, 1, 0.35))
+            ctx.setLineWidth(w * 0.014)
+            ctx.move(to: CGPoint(x: c.x, y: c.y - w * 0.06))
+            ctx.addLine(to: CGPoint(x: at.x + cos(a) * s * 0.25, y: at.y + sin(a) * s * 0.25))
+            ctx.strokePath()
+        }
+    }
+
+    // MARK: Harvest Rally: turkey
+
+    private static func drawTurkeyHead(_ ctx: CGContext, w: CGFloat, center c: CGPoint, team: NSColor) {
+        // A fan of tail feathers around a body that sits on the handle
+        let root = CGPoint(x: c.x, y: c.y - w * 0.16)
+        let feathers = 9
+        for i in 0..<feathers {
+            // Outer feathers first, so the middle one lies on top
+            let order = i.isMultiple(of: 2) ? i / 2 : feathers - 1 - i / 2
+            let a = (CGFloat(order) / CGFloat(feathers - 1) - 0.5) * 2.5
+            let len = w * (0.62 - 0.10 * abs(a) / 1.25)
+            var t = CGAffineTransform(translationX: root.x, y: root.y).rotated(by: -a)
+            let feather = CGMutablePath()
+            feather.move(to: .zero, transform: t)
+            feather.addCurve(to: CGPoint(x: 0, y: len), control1: CGPoint(x: -w * 0.07, y: len * 0.45),
+                             control2: CGPoint(x: -w * 0.17, y: len), transform: t)
+            feather.addCurve(to: .zero, control1: CGPoint(x: w * 0.17, y: len),
+                             control2: CGPoint(x: w * 0.07, y: len * 0.45), transform: t)
+            feather.closeSubpath()
+            ctx.setFillColor(team.cgColor)
+            ctx.addPath(feather)
+            ctx.fillPath()
+            // The base of each feather is brown, its eye gold
+            let inner = CGPath(ellipseIn: CGRect(x: -w * 0.055, y: len * 0.40, width: w * 0.11, height: len * 0.42),
+                               transform: &t)
+            ctx.setFillColor(order.isMultiple(of: 2) ? rgb(0.45, 0.20, 0.08) : rgb(0.62, 0.30, 0.10))
+            ctx.addPath(inner)
+            ctx.fillPath()
+            stroke(ctx, feather, rgb(1, 0.90, 0.68, 0.9), width: w * 0.016)
+        }
+        let body = CGPath(ellipseIn: CGRect(x: root.x - w * 0.19, y: root.y - w * 0.20, width: w * 0.38, height: w * 0.40),
+                          transform: nil)
+        fill(ctx, body, [rgb(0.58, 0.32, 0.14), rgb(0.36, 0.17, 0.06)])
+        let head = CGPath(ellipseIn: CGRect(x: root.x - w * 0.105, y: root.y + w * 0.07, width: w * 0.21, height: w * 0.22),
+                          transform: nil)
+        fill(ctx, head, [rgb(0.70, 0.42, 0.20), rgb(0.50, 0.26, 0.10)])
+        for side: CGFloat in [-1, 1] {
+            let eye = CGPoint(x: root.x + side * w * 0.045, y: root.y + w * 0.21)
+            ctx.setFillColor(rgb(1, 1, 1))
+            ctx.fillEllipse(in: CGRect(x: eye.x - w * 0.030, y: eye.y - w * 0.030, width: w * 0.06, height: w * 0.06))
+            ctx.setFillColor(rgb(0.05, 0.03, 0.02))
+            ctx.fillEllipse(in: CGRect(x: eye.x - w * 0.015, y: eye.y - w * 0.018, width: w * 0.03, height: w * 0.03))
+        }
+        // Wattle, then the beak over it
+        ctx.setFillColor(rgb(0.90, 0.12, 0.12))
+        ctx.fillEllipse(in: CGRect(x: root.x - w * 0.005, y: root.y + w * 0.05, width: w * 0.045, height: w * 0.10))
+        ctx.setFillColor(rgb(1, 0.72, 0.15))
+        ctx.move(to: CGPoint(x: root.x - w * 0.040, y: root.y + w * 0.175))
+        ctx.addLine(to: CGPoint(x: root.x + w * 0.040, y: root.y + w * 0.175))
+        ctx.addLine(to: CGPoint(x: root.x, y: root.y + w * 0.10))
+        ctx.closePath()
+        ctx.fillPath()
     }
 }
