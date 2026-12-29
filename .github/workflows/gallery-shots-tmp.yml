@@ -1,0 +1,40 @@
+name: Temporary gallery shots
+on:
+  push:
+    branches: [claude/wonderful-archimedes-0villa]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [--art-only, --preview-only, --engine-only]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/tests/run.sh ${{ matrix.part }}
+  shots:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swiftc -O -sdk "$(xcrun --show-sdk-path)" -target "$(uname -m)-apple-macos14.0" \
+            -framework Cocoa -framework ScreenSaver \
+            PickleballScreensaver/*.swift scripts/preview/main.swift -o /tmp/pbpreview
+          mkdir shots
+          for a in new-year st-patricks thanksgiving; do
+            /tmp/pbpreview /tmp/$a 8 90 --seed=42 --doubles --appearance=$a --motion=still --frame=210 --widgets=Dallas --now-playing
+            sips -s format jpeg -s formatOptions 82 /tmp/$a/frame_00210.png --out shots/screenshot-$a.jpg
+            /tmp/pbpreview /tmp/4k-$a 8 90 --seed=42 --doubles --appearance=$a --motion=still --frame=190 --widgets=Dallas --size=2560x1440
+            cp /tmp/4k-$a/*.png shots/big-$a.png
+          done
+          /tmp/pbpreview /tmp/fin 20 0 --seed=42 --doubles --appearance=holiday-auto --date=2027-01-01 --motion=still --frame=400 --widgets=Dallas
+          cp /tmp/fin/*.png shots/finale.png
+          for a in fourth-of-july christmas halloween new-year st-patricks thanksgiving; do
+            /tmp/pbpreview /tmp/b 2 90 --appearance=$a --bench --bench-layers --bench-spans --seed=42 --size=3840x2160
+          done | tee shots/bench.txt
+          /tmp/pbpreview /tmp/b 2 0 --appearance=new-year --date=2027-01-01 --bench-warmup=5 --bench --bench-layers --bench-spans --seed=42 --size=3840x2160 | tee -a shots/bench.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
