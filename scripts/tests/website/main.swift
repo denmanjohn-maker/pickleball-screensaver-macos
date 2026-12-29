@@ -140,7 +140,7 @@ final class WebsiteCheck: NSObject, WKNavigationDelegate {
                         const dots = [...heroControls.querySelectorAll(".slide-dot")];
                         const pause = heroControls.querySelector(".slide-pause");
                         assert(!heroControls.hidden, "Slideshow controls not initialized");
-                        assert(heroImages.length === 11 && dots.length === 11, "Hero slideshow must include every gallery screenshot");
+                        assert(heroImages.length === 14 && dots.length === 14, "Hero slideshow must include every gallery screenshot");
                         assert(heroImages.every((img, i) => (img.getAttribute("src") || img.dataset.src) ===
                                                 panels[i].querySelector("img").getAttribute("src")), "Hero slide order differs from gallery");
                         assert(heroStart.firstDotCurrent, "First slideshow dot not current");
