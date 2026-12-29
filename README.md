@@ -12,7 +12,7 @@ The left rail of widget-style cards shows current weather with a "good day to pl
 
 ## Court and game options
 
-Choose one of thirteen **Appearance** presets, or rotate a selected subset at a
+Choose one of sixteen **Appearance** presets, or rotate a selected subset at a
 chosen interval, in **Options…**. Existing Classic and Black Light selections are
 preserved.
 
@@ -30,7 +30,10 @@ preserved.
 | Haunted Court | Halloween: glowing orange lines on a moonlit court, cobwebbed corners, jack-o'-lantern paddles, a glowing eyeball for a ball, slime splats, tiny ghosts off every paddle, a dangling spider, bats, green fog, and Ghouls vs Goblins on the scoreboard. |
 | Candy Cane Classic | Christmas: evergreen and crimson court with candy-cane lines, twinkling string lights on a tinsel net, Christmas-tree paddles, a snowball that splats on every bounce, falling snow, and Elves vs Reindeer on the scoreboard. |
 | Star-Spangled Smash | 4th of July: a flag-styled court (striped kitchen, starry service boxes), bunting, stars-and-stripes star paddles, a bottle-rocket ball, spark bursts, and fireworks, with a big one after every rally; Stars vs Stripes on the scoreboard. |
-| Holiday Auto | Wears Love Match all February, Star-Spangled Smash all July, Haunted Court all October, Candy Cane Classic all December, and Classic the rest of the year. Switches over on its own at the start of the month. |
+| Midnight Rally | New Year's: a black-and-gold court with a clock face across the kitchen, clock paddles about to strike twelve, a mirror ball shedding glitter, confetti pops, champagne fizz off every paddle, falling confetti, fireworks, and Toasts vs Cheers on the scoreboard. At midnight on January 1 it fills the sky with fireworks and wishes you a happy new year for a minute. |
+| Lucky Bounce | St. Patrick's Day: emerald service boxes around a gold kitchen with shamrock decals, shamrock paddles, a flipping gold coin for a ball, coin splashes on bounces, a rainbow behind the court, drifting clovers, and Shamrocks vs Leprechauns on the scoreboard. |
+| Harvest Rally | Thanksgiving: burnt-orange service boxes, a gingham-tablecloth kitchen, turkey paddles, a cranberry ball trailing leaves, leaf scatters on bounces, a feather off every paddle, corn and leaves along the net, falling maple leaves, and Turkeys vs Pilgrims on the scoreboard. |
+| Holiday Auto | Wears Midnight Rally from December 26 through January 7, Love Match all February, Lucky Bounce all March, Star-Spangled Smash all July, Haunted Court all October, Harvest Rally all November, Candy Cane Classic December 1–25, and Classic the rest of the year. Switches over on its own at midnight. |
 
 These are mutually exclusive presets, not stacked effects. Rotation can sequence
 any selected set, including Holiday Auto. All use the same

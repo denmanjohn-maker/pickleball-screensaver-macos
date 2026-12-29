@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regenerate the download page's eleven appearance screenshots (macOS only).
+# Regenerate the download page's fourteen appearance screenshots (macOS only).
 #
 # Every appearance except Rally Painting shares a seed, frame, clock, and format. Painting
 # uses a later frame so its accumulated strokes are visible. No-spin framing
@@ -15,7 +15,7 @@
 #   ./scripts/preview/theme-shots.sh [--seed N] [--frame N] [--painting-frame N] [--singles]
 #                                    [--widgets METRO | --no-widgets] [--no-now-playing]
 #
-# Run from the repo root. Writes eleven 1280x720 JPEGs in docs/.
+# Run from the repo root. Writes fourteen 1280x720 JPEGs in docs/.
 set -euo pipefail
 
 SEED=42
@@ -79,9 +79,12 @@ shoot valentines      docs/screenshot-valentines.jpg "$FRAME"
 shoot halloween       docs/screenshot-halloween.jpg "$FRAME"
 shoot christmas       docs/screenshot-christmas.jpg "$FRAME"
 shoot fourth-of-july  docs/screenshot-fourth-of-july.jpg "$FRAME"
+shoot new-year        docs/screenshot-new-year.jpg "$FRAME"
+shoot st-patricks     docs/screenshot-st-patricks.jpg "$FRAME"
+shoot thanksgiving    docs/screenshot-thanksgiving.jpg "$FRAME"
 shoot rally-painting  docs/screenshot-rally-painting.jpg "$PAINTING_FRAME"
 
 echo
-echo "done — ten matched rally views and an accumulated painting, all from seed $SEED."
+echo "done — thirteen matched rally views and an accumulated painting, all from seed $SEED."
 echo "preview with:  open docs/index.html"
 echo "not the moment you want? re-run with a different --frame (or --seed)."

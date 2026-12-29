@@ -25,9 +25,17 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 for appearance in classic blacklight living-court ink-and-paper rally-painting sun-faded-rec-league \
-                  saturday-broadcast picture-reveal valentines halloween christmas fourth-of-july; do
+                  saturday-broadcast picture-reveal valentines halloween christmas fourth-of-july \
+                  new-year st-patricks thanksgiving; do
   frame=$FRAME
   [ "$appearance" = rally-painting ] && frame=$PAINTING_FRAME
+  # A base branch's harness may not know a new appearance yet: leave it out
+  known=0
+  "$bin" "$work/probe" 1 "$CLOCK" "--appearance=$appearance" --sim-only >"$work/probe.log" 2>&1 || known=$?
+  if [ "$known" != 0 ] && grep -Fq "unknown --appearance" "$work/probe.log"; then
+    echo "skipping $appearance: this build doesn't have it"
+    continue
+  fi
   "$bin" "$work/$appearance" $((frame / 30 + 1)) "$CLOCK" "--seed=$SEED" --doubles \
     "--appearance=$appearance" --motion=still "--frame=$frame" --widgets=Dallas "--size=$SIZE" >/dev/null
   cp "$(printf '%s/%s/frame_%05d.png' "$work" "$appearance" "$frame")" "$out/$appearance.png"
